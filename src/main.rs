@@ -1,7 +1,11 @@
-mod state;
+use crate::state::State;
+use crate::window::{App, WindowContext};
 
-use state::run;
+mod state;
+mod texture;
+mod window;
 
 fn main() {
-    pollster::block_on(run());
+    env_logger::init();
+    pollster::block_on(WindowContext::run(State::new));
 }
