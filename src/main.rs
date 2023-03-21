@@ -4,6 +4,7 @@ use crate::window::{App, WindowContext};
 mod state;
 mod texture;
 mod window;
+mod camera;
 
 fn main() {
     env_logger::init();

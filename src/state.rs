@@ -1,6 +1,8 @@
 use std::ops::DerefMut;
+use nalgebra::{Point3, Vector3};
 use wgpu::util::DeviceExt;
 use winit::event::WindowEvent;
+use crate::camera::{Camera, CameraController};
 
 use crate::texture;
 use crate::window::{App, WindowContext};
@@ -50,6 +52,10 @@ pub(crate) struct State {
     index_buffer: wgpu::Buffer,
     num_indices: u32,
     diffuse_bind_group: wgpu::BindGroup,
+    camera: Camera,
+    camera_buffer: wgpu::Buffer,
+    camera_bind_group: wgpu::BindGroup,
+    camera_controller: CameraController,
 }
 
 impl App for State {
@@ -104,13 +110,32 @@ impl App for State {
             source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
         });
 
-        let render_pipeline_layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("Render Pipeline Layout"),
-            bind_group_layouts: &[
-                &texture_bind_group_layout
+        let camera_bind_group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }
             ],
-            push_constant_ranges: &[],
+            label: Some("camera_bind_group_layout"),
         });
+
+        let render_pipeline_layout = ctx.device.create_pipeline_layout(
+            &wgpu::PipelineLayoutDescriptor {
+                label: Some("Render Pipeline Layout"),
+                bind_group_layouts: &[
+                    &texture_bind_group_layout,
+                    &camera_bind_group_layout,
+                ],
+                push_constant_ranges: &[],
+            }
+        );
 
         let vertex_buffer = ctx.device.create_buffer_init(
             &wgpu::util::BufferInitDescriptor {
@@ -166,23 +191,64 @@ impl App for State {
             multiview: None,
         });
 
+        let camera = Camera {
+            // position the camera one unit up and 2 units back
+            // +z is out of the screen
+            eye: Point3::new(0.0, 1.0, 2.0),
+            // have it look at the origin
+            target: Point3::new(0.0, 0.0, 0.0),
+            // which way is "up"
+            up: Vector3::new(0.0, 1.0, 0.0),
+            aspect: ctx.config.width as f32 / ctx.config.height as f32,
+            fovy: 45.0,
+            znear: 0.1,
+            zfar: 100.0,
+        };
+
+        let camera_buffer = ctx.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("Camera Buffer"),
+                contents: &camera.view_proj_bytes(),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            }
+        );
+
+        let camera_bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &camera_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: camera_buffer.as_entire_binding(),
+                }
+            ],
+            label: Some("camera_bind_group"),
+        });
+
+        let camera_controller = CameraController::new(0.2);
+
         State {
             ctx,
             render_pipeline,
             vertex_buffer,
             index_buffer,
             num_indices,
-            diffuse_bind_group
+            diffuse_bind_group,
+            camera,
+            camera_buffer,
+            camera_bind_group,
+            camera_controller
         }
     }
 
-    fn input(&mut self, _event: &WindowEvent) -> bool {
-        false
+    fn input(&mut self, event: &WindowEvent) -> bool {
+        self.camera_controller.process_events(event)
     }
 
     fn update(&mut self) {
-        
+        self.camera_controller.update_camera(&mut self.camera);
+        self.ctx.queue.write_buffer(&self.camera_buffer, 0, &self.camera.view_proj_bytes());
     }
+
 
     fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
         let output = self.ctx.surface.get_current_texture()?;
@@ -217,6 +283,11 @@ impl App for State {
             render_pass.set_pipeline(&self.render_pipeline);
             // this index is the @group(0) in the shader
             render_pass.set_bind_group(0, &self.diffuse_bind_group, &[]);
+            render_pass.set_bind_group(1, &self.camera_bind_group, &[]);
+            // the slot is the index of the layout descriptor in render_pipeline>vertex>buffers
+            // but the shader doesnt know about that. it just uses @location(i) where i
+            // is the shader_location used in the attributes of the layout descriptor
+            // so all the locations of fields in a vertex buffer must be unique even if their structs go in different slots
             render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
             render_pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
 
@@ -234,7 +305,7 @@ impl App for State {
     }
 }
 
-fn as_raw_bytes<T: Sized>(p: &[T]) -> &[u8] {
+pub fn as_raw_bytes<T: Sized>(p: &[T]) -> &[u8] {
     unsafe {
         core::slice::from_raw_parts(
             (p as *const [T]) as *const u8,
