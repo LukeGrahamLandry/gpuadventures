@@ -5,6 +5,8 @@ mod state;
 mod texture;
 mod window;
 mod camera;
+mod model;
+mod resources;
 
 fn main() {
     env_logger::init();

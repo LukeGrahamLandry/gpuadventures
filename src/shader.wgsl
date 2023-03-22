@@ -7,8 +7,9 @@ var<uniform> camera: CameraUniform;
 
 
 struct VertexInput {
-    @location(0) world_position: vec3<f32>,
-    @location(1) tex_coords: vec2<f32>,
+    @location(0) world_position: vec4<f32>,
+    @location(1) normal_vec: vec4<f32>,
+    @location(2) tex_coords: vec2<f32>,
 };
 
 struct InstanceInput {
@@ -38,7 +39,7 @@ fn vs_main(
     );
     
     var out: VertexOutput;
-    out.clip_position = camera.view_proj * (instance.translate + (model_matrix * vec4<f32>(model.world_position, 1.0)));
+    out.clip_position = camera.view_proj * (instance.translate + (model_matrix * vec4<f32>(model.world_position.xyz, 1.0)));
     out.tex_coords = model.tex_coords;
     return out;
 }
