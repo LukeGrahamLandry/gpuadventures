@@ -1,9 +1,7 @@
-use std::ops::{Mul, MulAssign};
-use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector3};
+use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector3, Vector4};
 use wgpu::util::DeviceExt;
 use winit::event::WindowEvent;
 use crate::camera::{Camera, CameraController};
-
 use crate::texture;
 use crate::window::{App, WindowContext};
 
@@ -16,28 +14,29 @@ struct Vertex {
 
 
 struct Instance {
-    position: Vector3<f32>,
-    rotation: UnitQuaternion<f32>
+    position: Vector4<f32>,
+    rotation: Matrix4<f32>
 }
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 struct InstanceRaw {
-    transform: [[f32; 4]; 4],
+    translate: [f32; 4],
+    rotate: [[f32; 4]; 4],
 }
 
 impl Instance {
     // dont convert to raw bytes boxed slice then put those in a vec then try to convert that whole thing to raw bytes.
     // that makes sense, boxed slices are pointers, not inlined into the vec
     fn to_raw(&self) -> InstanceRaw {
-        let transform = Matrix4::new_translation(&self.position) * Matrix4::new_rotation(self.rotation.as_vector().xyz());
         InstanceRaw {
-            transform: transform.into()
+            translate: self.position.into(),
+            rotate: self.rotation.into()
         }
     }
 
-    const ATTRIBS: [wgpu::VertexAttribute; 4] =
-        wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
+    const ATTRIBS: [wgpu::VertexAttribute; 5] =
+        wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
         use std::mem;
@@ -93,6 +92,7 @@ pub(crate) struct State {
     camera_controller: CameraController,
     instances: Vec<Instance>,
     instance_buffer: wgpu::Buffer,
+    depth_texture: texture::Texture,
 }
 
 const NUM_INSTANCES_PER_ROW: u32 = 10;
@@ -208,7 +208,8 @@ impl App for State {
                 };
 
                 Instance {
-                    position, rotation,
+                    position: position.to_homogeneous(),
+                    rotation: rotation.to_homogeneous(),
                 }
             })
         }).collect::<Vec<_>>();
@@ -221,6 +222,8 @@ impl App for State {
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             }
         );
+
+        let depth_texture = texture::Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
 
         let render_pipeline = ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Render Pipeline"),
@@ -251,7 +254,13 @@ impl App for State {
                 unclipped_depth: false,
                 conservative: false,
             },
-            depth_stencil: None,
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: texture::Texture::DEPTH_FORMAT,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(), 
+                bias: wgpu::DepthBiasState::default(),
+            }),
             multisample: wgpu::MultisampleState {
                 count: 1,
                 mask: !0,
@@ -308,6 +317,7 @@ impl App for State {
             camera_controller,
             instances,
             instance_buffer,
+            depth_texture
         }
     }
 
@@ -319,9 +329,9 @@ impl App for State {
         self.camera_controller.update_camera(&mut self.camera);
         self.ctx.queue.write_buffer(&self.camera_buffer, 0, &self.camera.view_proj_bytes());
 
-        let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01);
+        let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01).to_homogeneous();
         let instance_data = self.instances.iter_mut().enumerate().map(|(i, inst) | {
-            let frame_shift = Vector3::new(0.0, if self.ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0);
+            let frame_shift = Vector4::new(0.0, if self.ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0, 0.0);
             inst.rotation *= frame_rot;
             inst.position -= frame_shift;
             Instance::to_raw(inst)
@@ -358,7 +368,14 @@ impl App for State {
                         }
                     })
                 ],
-                depth_stencil_attachment: None,
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_texture.view,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(1.0),
+                        store: true,
+                    }),
+                    stencil_ops: None,
+                }),
             });
 
             render_pass.set_pipeline(&self.render_pipeline);
@@ -374,13 +391,18 @@ impl App for State {
             render_pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
 
             render_pass.draw_indexed(0..self.num_indices, 0, 0..self.instances.len() as _);
-
         }
 
         self.ctx.queue.submit(std::iter::once(encoder.finish()));
         output.present();
 
         Ok(())
+    }
+
+    fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
+        if self.ctx.resize(new_size) {
+            self.depth_texture = texture::Texture::create_depth_texture(&self.ctx.device, &self.ctx.config, "depth_texture");
+        }
     }
 
     fn ctx(&mut self) -> &mut WindowContext {

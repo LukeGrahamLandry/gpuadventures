@@ -51,6 +51,7 @@ pub trait App {
     fn input(&mut self, event: &WindowEvent) -> bool;
     fn update(&mut self);
     fn render(&mut self) -> Result<(), wgpu::SurfaceError>;
+    fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>);
     fn ctx(&mut self) -> &mut WindowContext;
 }
 
@@ -140,10 +141,10 @@ impl WindowContext {
                         ..
                     } => *control_flow = ControlFlow::Exit,
                     WindowEvent::Resized(physical_size) => {
-                        app.ctx().resize(*physical_size);
+                        app.resize(*physical_size)
                     }
                     WindowEvent::ScaleFactorChanged { new_inner_size, .. } => {
-                        app.ctx().resize(**new_inner_size);
+                        app.resize(**new_inner_size)
                     }
                     _ => {}
                 }
@@ -156,7 +157,7 @@ impl WindowContext {
                         let size = {
                             app.ctx().size
                         };
-                        app.ctx().resize(size)
+                        app.resize(size);
                     },
                     Err(wgpu::SurfaceError::OutOfMemory) => *control_flow = ControlFlow::Exit,
                     Err(e) => eprintln!("{:?}", e),
@@ -170,12 +171,15 @@ impl WindowContext {
         });
     }
 
-    fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
+    pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) -> bool {
         if new_size.width > 0 && new_size.height > 0 {
             self.size = new_size;
             self.config.width = new_size.width;
             self.config.height = new_size.height;
             self.surface.configure(&self.device, &self.config);
+            true
+        } else {
+            false
         }
     }
 }
