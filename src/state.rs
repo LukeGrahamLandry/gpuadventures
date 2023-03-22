@@ -59,9 +59,6 @@ const SPACE_BETWEEN: f32 = 3.0;
 
 impl App for State {
     fn new(mut ctx: WindowContext) -> Self {
-        let diffuse_bytes = include_bytes!("../assets/happy_little_tree.png");
-        let diffuse_texture = texture::Texture::from_bytes(&ctx.device, &ctx.queue, diffuse_bytes, "happy_little_tree.png").unwrap();
-
         // this is the shape of the data the shader can read
         let texture_bind_group_layout =
             ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
