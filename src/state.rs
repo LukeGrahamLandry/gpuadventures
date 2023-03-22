@@ -1,5 +1,5 @@
-use std::ops::DerefMut;
-use nalgebra::{Point3, Vector3};
+use std::ops::{Mul, MulAssign};
+use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector3};
 use wgpu::util::DeviceExt;
 use winit::event::WindowEvent;
 use crate::camera::{Camera, CameraController};
@@ -12,6 +12,41 @@ use crate::window::{App, WindowContext};
 struct Vertex {
     position: [f32; 3],
     tex_coords: [f32; 2]
+}
+
+
+struct Instance {
+    position: Vector3<f32>,
+    rotation: UnitQuaternion<f32>
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct InstanceRaw {
+    transform: [[f32; 4]; 4],
+}
+
+impl Instance {
+    // dont convert to raw bytes boxed slice then put those in a vec then try to convert that whole thing to raw bytes.
+    // that makes sense, boxed slices are pointers, not inlined into the vec
+    fn to_raw(&self) -> InstanceRaw {
+        let transform = Matrix4::new_translation(&self.position) * Matrix4::new_rotation(self.rotation.as_vector().xyz());
+        InstanceRaw {
+            transform: transform.into()
+        }
+    }
+
+    const ATTRIBS: [wgpu::VertexAttribute; 4] =
+        wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4];
+
+    fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
+        use std::mem;
+        wgpu::VertexBufferLayout {
+            array_stride: mem::size_of::<InstanceRaw>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &Self::ATTRIBS
+        }
+    }
 }
 
 impl Vertex {
@@ -56,7 +91,13 @@ pub(crate) struct State {
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
     camera_controller: CameraController,
+    instances: Vec<Instance>,
+    instance_buffer: wgpu::Buffer,
 }
+
+const NUM_INSTANCES_PER_ROW: u32 = 10;
+const INSTANCE_DISPLACEMENT: Vector3<f32> = Vector3::new(NUM_INSTANCES_PER_ROW as f32 * 0.5, 0.0, NUM_INSTANCES_PER_ROW as f32 * 0.5);
+
 
 impl App for State {
     fn new(ctx: WindowContext) -> Self {
@@ -154,6 +195,33 @@ impl App for State {
         );
         let num_indices = INDICES.len() as u32;
 
+        let instances = (0..NUM_INSTANCES_PER_ROW).flat_map(|z| {
+            (0..NUM_INSTANCES_PER_ROW).map(move |x| {
+                let position: Vector3<f32> = Vector3::new(x as f32, 0.0,  z as f32) - INSTANCE_DISPLACEMENT;
+
+                let rotation = if position.is_empty() {
+                    // this is needed so an object at (0, 0, 0) won't get scaled to zero
+                    // as Quaternions can effect scale if they're not created correctly
+                    UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 0.0, 1.0)), 0.0)
+                } else {
+                    UnitQuaternion::from_axis_angle(&Unit::new_normalize(position), 45.0_f32.to_radians())
+                };
+
+                Instance {
+                    position, rotation,
+                }
+            })
+        }).collect::<Vec<_>>();
+
+        let instance_data = instances.iter().map(&Instance::to_raw).collect::<Vec<_>>();
+        let instance_buffer = ctx.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("Instance Buffer"),
+                contents: as_raw_bytes(&instance_data.into_boxed_slice()),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            }
+        );
+
         let render_pipeline = ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("Render Pipeline"),
             layout: Some(&render_pipeline_layout),
@@ -162,6 +230,7 @@ impl App for State {
                 entry_point: "vs_main",
                 buffers: &[
                     Vertex::desc(),
+                    Instance::desc()
                 ],
             },
             fragment: Some(wgpu::FragmentState {
@@ -236,7 +305,9 @@ impl App for State {
             camera,
             camera_buffer,
             camera_bind_group,
-            camera_controller
+            camera_controller,
+            instances,
+            instance_buffer,
         }
     }
 
@@ -247,6 +318,16 @@ impl App for State {
     fn update(&mut self) {
         self.camera_controller.update_camera(&mut self.camera);
         self.ctx.queue.write_buffer(&self.camera_buffer, 0, &self.camera.view_proj_bytes());
+
+        let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01);
+        let instance_data = self.instances.iter_mut().enumerate().map(|(i, inst) | {
+            let frame_shift = Vector3::new(0.0, if self.ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0);
+            inst.rotation *= frame_rot;
+            inst.position -= frame_shift;
+            Instance::to_raw(inst)
+        }).collect::<Vec<_>>();
+
+        self.ctx.queue.write_buffer(&self.instance_buffer, 0, as_raw_bytes(&instance_data.into_boxed_slice()));
     }
 
 
@@ -289,9 +370,11 @@ impl App for State {
             // is the shader_location used in the attributes of the layout descriptor
             // so all the locations of fields in a vertex buffer must be unique even if their structs go in different slots
             render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
+            render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
             render_pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
 
-            render_pass.draw_indexed(0..self.num_indices, 0, 0..1);
+            render_pass.draw_indexed(0..self.num_indices, 0, 0..self.instances.len() as _);
+
         }
 
         self.ctx.queue.submit(std::iter::once(encoder.finish()));

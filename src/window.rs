@@ -1,3 +1,5 @@
+use std::time::Instant;
+use wgpu::PresentMode;
 use winit::event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::{Window, WindowBuilder};
@@ -9,6 +11,39 @@ pub struct WindowContext {
     pub config: wgpu::SurfaceConfiguration,
     pub size: winit::dpi::PhysicalSize<u32>,
     pub window: Window,
+    pub timer: FrameTimer,
+}
+
+pub struct FrameTimer {
+    pub(crate) frame_count: i32,
+    pub(crate) micro_seconds: u128,
+    pub(crate) last: Instant,
+}
+
+impl FrameTimer {
+    pub fn new() -> Self {
+        FrameTimer {
+            frame_count: 0,
+            micro_seconds: 0,
+            last: Instant::now(),
+        }
+    }
+
+    pub fn update(&mut self){
+        let now = Instant::now();
+        self.micro_seconds += self.last.elapsed().as_micros();
+        self.last = now;
+        self.frame_count += 1;
+
+        if self.micro_seconds > 5000000 {
+            let seconds = self.micro_seconds as f64 / 1000000.0;
+            let frame_time_ms = (self.micro_seconds as f64 / self.frame_count as f64).round() / 1000.0;
+            let fps = self.frame_count as f64 / 5.0;
+            println!("{} seconds; {} frames; {} fps; {} ms per frame;", seconds, self.frame_count, fps.round(), frame_time_ms);
+            self.micro_seconds = 0;
+            self.frame_count = 0;
+        }
+    }
 }
 
 pub trait App {
@@ -65,7 +100,7 @@ impl WindowContext {
             format: surface_format,
             width: size.width,
             height: size.height,
-            present_mode: surface_caps.present_modes[0],
+            present_mode:  surface_caps.present_modes[0], // PresentMode::AutoNoVsync, //
             alpha_mode: surface_caps.alpha_modes[0],
             view_formats: vec![],
         };
@@ -78,7 +113,8 @@ impl WindowContext {
             device,
             queue,
             config,
-            size
+            size,
+            timer: FrameTimer::new()
         }, event_loop)
     }
 
@@ -125,6 +161,7 @@ impl WindowContext {
                     Err(wgpu::SurfaceError::OutOfMemory) => *control_flow = ControlFlow::Exit,
                     Err(e) => eprintln!("{:?}", e),
                 }
+                app.ctx().timer.update();
             }
             Event::MainEventsCleared => {
                 app.ctx().window.request_redraw();
