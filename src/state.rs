@@ -84,7 +84,7 @@ impl Boid {
 }
 
 const NUM_INSTANCES_PER_ROW: u32 = 10;
-const SPACE_BETWEEN: f32 = 3.0;
+const SPACE_BETWEEN: f32 = 5.0;
 
 impl App for State {
     fn new(mut ctx: WindowContext) -> Self {
@@ -342,8 +342,8 @@ impl App for State {
 
         for i in 0..boids_count {
             boids.push(Boid {
-                position: [i as f32, (i % 10) as f32, 0.0, 1.0],
-                velocity: [0.0, 0.0, 0.01, 0.0],
+                position: [i as f32, (i % 10) as f32, if i % 2 == 0 { 5.0 } else { -5.0 }, 1.0],
+                velocity: [0.0, 0.0, if i % 2 == 0 { (i % 20) as f32 / -100.0} else { (i % 20) as f32 / 100.0}, 0.0],
             })
         }
 
@@ -435,9 +435,9 @@ impl App for State {
 
         let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01).to_homogeneous();
         let instance_data = self.instances.iter_mut().enumerate().map(|(i, inst) | {
-            let frame_shift = Vector4::new(0.0, if self.ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0, 0.0);
+            // let frame_shift = Vector4::new(0.0, if self.ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0, 0.0);
             inst.rotation *= frame_rot;
-            inst.position -= frame_shift;
+            // inst.position -= frame_shift;
             Instance::to_raw(inst)
         }).collect::<Vec<_>>();
 
