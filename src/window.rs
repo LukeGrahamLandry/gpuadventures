@@ -36,13 +36,17 @@ impl FrameTimer {
         self.frame_count += 1;
 
         if self.micro_seconds > 5000000 {
-            let seconds = self.micro_seconds as f64 / 1000000.0;
-            let frame_time_ms = (self.micro_seconds as f64 / self.frame_count as f64).round() / 1000.0;
-            let fps = self.frame_count as f64 / 5.0;
-            println!("{} seconds; {} frames; {} fps; {} ms per frame;", seconds, self.frame_count, fps.round(), frame_time_ms);
-            self.micro_seconds = 0;
-            self.frame_count = 0;
+            self.reset();
         }
+    }
+
+    pub(crate) fn reset(&mut self) {
+        let seconds = self.micro_seconds as f64 / 1000000.0;
+        let frame_time_ms = (self.micro_seconds as f64 / self.frame_count as f64).round() / 1000.0;
+        let fps = self.frame_count as f64 / seconds;
+        println!("{} seconds; {} frames; {} fps; {} ms per frame;", seconds, self.frame_count, fps.round(), frame_time_ms);
+        self.micro_seconds = 0;
+        self.frame_count = 0;
     }
 }
 
@@ -102,7 +106,6 @@ impl WindowContext {
             width: size.width,
             height: size.height,
             present_mode:  surface_caps.present_modes[0],
-            // present_mode: PresentMode::AutoNoVsync,
             alpha_mode: surface_caps.alpha_modes[0],
             view_formats: vec![],
         };
@@ -125,6 +128,8 @@ impl WindowContext {
     {
         let (ctx, event_loop) = WindowContext::new().await;
         let mut app = constructor(ctx);
+        let mut vsync_on = true;
+        println!("start; present_mode={:?}", app.ctx().config.present_mode);
         event_loop.run(move |event, _, control_flow| match event {
             Event::WindowEvent {
                 ref event,
@@ -146,6 +151,22 @@ impl WindowContext {
                     }
                     WindowEvent::ScaleFactorChanged { new_inner_size, .. } => {
                         app.resize(**new_inner_size)
+                    }
+                    WindowEvent::KeyboardInput {
+                        input:
+                        KeyboardInput {
+                            state: ElementState::Pressed,
+                            virtual_keycode: Some(VirtualKeyCode::V),
+                            ..
+                        },
+                        ..
+                    } => {
+                        vsync_on = !vsync_on;
+                        app.ctx().config.present_mode = if vsync_on { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+                        let size = { app.ctx().size };
+                        app.ctx().resize(size);
+                        app.ctx().timer.reset();
+                        println!("set present_mode={:?}", app.ctx().config.present_mode);
                     }
                     _ => {}
                 }

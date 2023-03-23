@@ -37,7 +37,9 @@ fn vs_main(
     out.tex_coords = model.tex_coords;
     if (instance_index == 0u) {
         out.tint_colour = vec4<f32>(0.0, 0.0, 0.3, 0.0);
-    } else {
+    } else if (instance_index % 3u == 0u) {
+       out.tint_colour = vec4<f32>(0.0, 0.3, 0.0, 0.0);
+   } else {
         out.tint_colour = vec4<f32>(0.3, 0.0, 0.0, 0.0);
     }
     return out;

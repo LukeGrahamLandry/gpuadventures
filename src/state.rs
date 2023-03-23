@@ -60,6 +60,7 @@ pub(crate) struct State {
     boids_bind_group: wgpu::BindGroup,
     boids_render_pipeline: wgpu::RenderPipeline,
     boids_count: usize,
+    boid_model: Model,
 }
 
 #[repr(C)]
@@ -273,7 +274,7 @@ impl App for State {
         let camera = Camera {
             // position the camera one unit up and 2 units back
             // +z is out of the screen
-            eye: Point3::new(0.0, 1.0, 2.0),
+            eye: Point3::new(0.0, 10.0, 20.0),
             // have it look at the origin
             target: Point3::new(0.0, 0.0, 0.0),
             // which way is "up"
@@ -306,6 +307,7 @@ impl App for State {
         let camera_controller = CameraController::new(0.2);
 
         let obj_model = ctx.load_model("cube.obj", &texture_bind_group_layout);
+        let boid_model = ctx.load_model("bird.obj", &texture_bind_group_layout);
 
         let boids_bind_group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             entries: &[
@@ -337,12 +339,12 @@ impl App for State {
             label: Some("boids_bind_group_layout"),
         });
 
-        let boids_count = 64;
+        let boids_count = 64 * 3;
         let mut boids = Vec::with_capacity(boids_count);
 
         for i in 0..boids_count {
             boids.push(Boid {
-                position: [i as f32, (i % 10) as f32, if i % 2 == 0 { 5.0 } else { -5.0 }, 1.0],
+                position: [(i % 50) as f32, (i % 10) as f32 + 5.0, if i % 2 == 0 { 5.0 } else { -5.0 }, 1.0],
                 velocity: [0.0, 0.0, if i % 2 == 0 { (i % 20) as f32 / -100.0} else { (i % 20) as f32 / 100.0}, 0.0],
             })
         }
@@ -421,7 +423,8 @@ impl App for State {
             boids_buffers,
             boids_bind_group,
             boids_render_pipeline,
-            boids_count
+            boids_count,
+            boid_model
         }
     }
 
@@ -466,7 +469,8 @@ impl App for State {
 
             compute_pass.set_pipeline(&self.boids_compute_pipeline);
             compute_pass.set_bind_group(0, &self.boids_bind_group, &[]);
-            compute_pass.dispatch_workgroups(self.boids_count as u32, 1, 1);
+            assert_eq!(self.boids_count % 64, 0);
+            compute_pass.dispatch_workgroups((self.boids_count as u32 / 64), 1, 1);
         }
 
         {
@@ -505,7 +509,7 @@ impl App for State {
 
             render_pass.set_pipeline(&self.boids_render_pipeline);
             render_pass.set_vertex_buffer(1, self.boids_buffers[1].slice(..));
-            self.obj_model.draw_instanced(&mut render_pass, 0..self.boids_count as _, &self.camera_bind_group);
+            self.boid_model.draw_instanced(&mut render_pass, 0..self.boids_count as _, &self.camera_bind_group);
         }
 
         self.ctx.queue.submit(std::iter::once(encoder.finish()));
