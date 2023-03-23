@@ -20,6 +20,11 @@ pub(crate) struct Camera {
     pub(crate) zfar: f32,
 }
 
+struct RawCamera {
+    view_proj: [[f32; 4]; 4],
+    view_pos: [f32; 4]
+}
+
 impl Camera {
     pub(crate) fn build_view_projection_matrix(&self) -> Matrix4<f32> {
         let view = Matrix4::look_at_rh(&self.eye, &self.target, &self.up);  // world -> camera. inv of camera object's transform
@@ -28,8 +33,10 @@ impl Camera {
     }
 
     pub(crate) fn view_proj_bytes(&self) -> Box<[u8]> {
-        let matrix: [[f32; 4]; 4] = self.build_view_projection_matrix().into();
-        as_raw_bytes(&matrix).into()
+        as_raw_bytes(&[RawCamera {
+            view_proj: self.build_view_projection_matrix().into(),
+            view_pos: self.eye.to_homogeneous().into()
+        }]).into()
     }
 }
 

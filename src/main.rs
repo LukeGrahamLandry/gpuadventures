@@ -7,6 +7,7 @@ mod window;
 mod camera;
 mod model;
 mod resources;
+mod pipeline_builder;
 
 fn main() {
     env_logger::init();

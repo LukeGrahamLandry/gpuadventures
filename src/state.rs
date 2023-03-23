@@ -1,7 +1,7 @@
 use std::fmt::Debug;
 use std::mem::{size_of, transmute};
-use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector3, Vector4};
-use wgpu::MapMode;
+use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Point4, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector3, Vector4};
+use wgpu::{MapMode, VertexBufferLayout};
 use wgpu::util::DeviceExt;
 use winit::event::WindowEvent;
 use crate::camera::{Camera, CameraController};
@@ -61,6 +61,10 @@ pub(crate) struct State {
     boids_render_pipeline: wgpu::RenderPipeline,
     boids_count: usize,
     boid_model: Model,
+    lights_bind_group: wgpu::BindGroup,
+    lights_buffer: wgpu::Buffer,
+    lights: Vec<PointLight>,
+    light_render_pipeline: wgpu::RenderPipeline,
 }
 
 #[repr(C)]
@@ -75,6 +79,27 @@ impl Boid {
         wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
 
     fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
+        use std::mem;
+        wgpu::VertexBufferLayout {
+            array_stride: mem::size_of::<Self>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &Self::ATTRIBS
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct PointLight {
+    position: [f32; 4],
+    colour: [f32; 4]
+}
+
+impl PointLight {
+    const ATTRIBS: [wgpu::VertexAttribute; 2] =
+        wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
+
+    fn desc<'a>() -> VertexBufferLayout<'a> {
         use std::mem;
         wgpu::VertexBufferLayout {
             array_stride: mem::size_of::<Self>() as wgpu::BufferAddress,
@@ -122,7 +147,7 @@ impl App for State {
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
@@ -134,16 +159,50 @@ impl App for State {
             label: Some("camera_bind_group_layout"),
         });
 
-        let render_pipeline_layout = ctx.device.create_pipeline_layout(
-            &wgpu::PipelineLayoutDescriptor {
-                label: Some("Render Pipeline Layout"),
-                bind_group_layouts: &[
-                    &texture_bind_group_layout,
-                    &camera_bind_group_layout,
-                ],
-                push_constant_ranges: &[],
+        let lights_bind_group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage {
+                            read_only: true
+                        },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }
+            ],
+            label: Some("lights_bind_group_layout"),
+        });
+
+        let lights = vec![PointLight { position: [3.0, 2.0, 3.0, 1.0], colour: [1.0, 1.0, 1.0, 0.0] }];
+
+        let lights_buffer = ctx.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("lights_buffer"),
+                contents: as_raw_bytes(lights.as_slice()),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
             }
         );
+
+        let lights_bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout: &lights_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: lights_buffer.as_entire_binding(),
+                }
+            ],
+            label: Some("lights_bind_group"),
+        });
+
+        let render_pipeline_layout = ctx.create_pipeline_layout(&[
+            &texture_bind_group_layout,
+            &camera_bind_group_layout,
+            &lights_bind_group_layout,
+        ]);
 
         let instances = (0..NUM_INSTANCES_PER_ROW).flat_map(|z| {
             (0..NUM_INSTANCES_PER_ROW).map(move |x| {
@@ -156,7 +215,7 @@ impl App for State {
                     // as Quaternions can effect scale if they're not created correctly
                     UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 0.0, 1.0)), 0.0)
                 } else {
-                    UnitQuaternion::from_axis_angle(&Unit::new_normalize(position), 45.0_f32.to_radians())
+                    UnitQuaternion::from_axis_angle(&Unit::new_normalize(position), (45.0_f32).to_radians())
                 };
 
                 Instance {
@@ -177,99 +236,24 @@ impl App for State {
 
         let depth_texture = texture::Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
 
-        let render_pipeline = ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Render Pipeline"),
-            layout: Some(&render_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: "vs_main",
-                buffers: &[
-                    ModelVertex::desc(),
-                    Instance::desc()
-                ],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: "fs_main",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: ctx.config.format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: Some(wgpu::Face::Back),
-                polygon_mode: wgpu::PolygonMode::Fill,
-                unclipped_depth: false,
-                conservative: false,
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: texture::Texture::DEPTH_FORMAT,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: wgpu::StencilState::default(), 
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: 1,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview: None,
-        });
+        let render_pipeline = ctx.create_render_pipeline(
+            "main", &render_pipeline_layout, &[ModelVertex::desc(), Instance::desc()], include_str!("shader.wgsl")
+        );
 
+        let boids_render_pipeline = ctx.create_render_pipeline(
+            "boids", &render_pipeline_layout, &[ModelVertex::desc(), Boid::desc()], include_str!("render_boids.wgsl")
+        );
 
-        let boids_render_shader = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("boids_render_shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("render_boids.wgsl").into()),
-        });
-
-        let boids_render_pipeline = ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("Boid Render Pipeline"),
-            layout: Some(&render_pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &boids_render_shader,
-                entry_point: "vs_main",
-                buffers: &[
-                    ModelVertex::desc(),
-                    Boid::desc()
-                ],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &boids_render_shader,
-                entry_point: "fs_main",
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: ctx.config.format,
-                    blend: Some(wgpu::BlendState::REPLACE),
-                    write_mask: wgpu::ColorWrites::ALL,
-                })],
-            }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleList,
-                strip_index_format: None,
-                front_face: wgpu::FrontFace::Ccw,
-                cull_mode: Some(wgpu::Face::Back),
-                polygon_mode: wgpu::PolygonMode::Fill,
-                unclipped_depth: false,
-                conservative: false,
-            },
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: texture::Texture::DEPTH_FORMAT,
-                depth_write_enabled: true,
-                depth_compare: wgpu::CompareFunction::Less,
-                stencil: wgpu::StencilState::default(),
-                bias: wgpu::DepthBiasState::default(),
-            }),
-            multisample: wgpu::MultisampleState {
-                count: 1,
-                mask: !0,
-                alpha_to_coverage_enabled: false,
-            },
-            multiview: None,
-        });
+        let light_render_pipeline = {
+            let layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("Light Pipeline Layout"),
+                bind_group_layouts: &[&camera_bind_group_layout],
+                push_constant_ranges: &[],
+            });
+            ctx.create_render_pipeline(
+                "light", &layout, &[ModelVertex::desc(), PointLight::desc()], include_str!("light.wgsl")
+            )
+        };
 
         let camera = Camera {
             // position the camera one unit up and 2 units back
@@ -307,7 +291,7 @@ impl App for State {
         let camera_controller = CameraController::new(0.2);
 
         let obj_model = ctx.load_model("cube.obj", &texture_bind_group_layout);
-        let boid_model = ctx.load_model("bird.obj", &texture_bind_group_layout);
+        let boid_model = ctx.load_model("teapot.obj", &texture_bind_group_layout);
 
         let boids_bind_group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             entries: &[
@@ -424,7 +408,11 @@ impl App for State {
             boids_bind_group,
             boids_render_pipeline,
             boids_count,
-            boid_model
+            boid_model,
+            lights_bind_group,
+            lights_buffer,
+            lights,
+            light_render_pipeline
         }
     }
 
@@ -439,12 +427,22 @@ impl App for State {
         let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01).to_homogeneous();
         let instance_data = self.instances.iter_mut().enumerate().map(|(i, inst) | {
             // let frame_shift = Vector4::new(0.0, if self.ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0, 0.0);
-            inst.rotation *= frame_rot;
+            if i % 2 == 0 {
+                inst.rotation *= frame_rot;
+            }
             // inst.position -= frame_shift;
             Instance::to_raw(inst)
         }).collect::<Vec<_>>();
 
         self.ctx.queue.write_buffer(&self.instance_buffer, 0, as_raw_bytes(&instance_data.into_boxed_slice()));
+
+        // Update the light
+        let old_position: Point4<_> = self.lights[0].position.into();
+        let old_position = old_position.xyz();
+        let light_rotation = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 1.0_f32.to_radians());
+        let new_position = light_rotation * old_position;
+        self.lights[0].position = [new_position.x, new_position.y, new_position.z, 0.0];
+        self.ctx.queue.write_buffer(&self.lights_buffer, 0, as_raw_bytes(self.lights.as_slice()));
     }
 
     fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
@@ -503,13 +501,22 @@ impl App for State {
                 }),
             });
 
+
             render_pass.set_pipeline(&self.render_pipeline);
+            render_pass.set_bind_group(2, &self.lights_bind_group, &[]);
             render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-            self.obj_model.draw_instanced(&mut render_pass, 0..self.instances.len() as _, &self.camera_bind_group);
+            self.obj_model.draw_instanced(&mut render_pass, 0..self.instances.len() as _, &self.camera_bind_group, &self.lights_bind_group);
 
             render_pass.set_pipeline(&self.boids_render_pipeline);
             render_pass.set_vertex_buffer(1, self.boids_buffers[1].slice(..));
-            self.boid_model.draw_instanced(&mut render_pass, 0..self.boids_count as _, &self.camera_bind_group);
+            self.boid_model.draw_instanced(&mut render_pass, 0..self.boids_count as _, &self.camera_bind_group, &self.lights_bind_group);
+
+            render_pass.set_pipeline(&self.light_render_pipeline);
+            render_pass.set_vertex_buffer(0, self.obj_model.meshes[0].vertex_buffer.slice(..));
+            render_pass.set_index_buffer(self.obj_model.meshes[0].index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            render_pass.set_vertex_buffer(1, self.lights_buffer.slice(..));
+            render_pass.set_bind_group(0, &self.camera_bind_group, &[]);
+            render_pass.draw_indexed(0..self.obj_model.meshes[0].num_elements, 0, 0..self.lights.len() as _);
         }
 
         self.ctx.queue.submit(std::iter::once(encoder.finish()));

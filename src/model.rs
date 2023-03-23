@@ -1,6 +1,6 @@
 use std::io::{BufReader, Cursor};
 use std::ops::Range;
-use wgpu::RenderPass;
+use wgpu::{BindGroup, RenderPass};
 use wgpu::util::DeviceExt;
 use crate::resources::load_string;
 use crate::state::as_raw_bytes;
@@ -39,28 +39,29 @@ pub struct Mesh {
 }
 
 impl<'me: 'frame, 'frame> Mesh {
-    pub(crate) fn draw(&'me self, material: &'me Material, render_pass: &mut RenderPass<'frame>, camera_bind_group: &'frame wgpu::BindGroup) {
-        self.draw_instanced(material, render_pass, 0..1, camera_bind_group);
+    pub(crate) fn draw(&'me self, material: &'me Material, render_pass: &mut RenderPass<'frame>, camera_bind_group: &'frame wgpu::BindGroup, lights_bind_group: &'frame BindGroup) {
+        self.draw_instanced(material, render_pass, 0..1, camera_bind_group, lights_bind_group);
     }
 
-    pub(crate) fn draw_instanced(&'me self, material: &'me Material, render_pass: &mut RenderPass<'frame>, instances: Range<u32>, camera_bind_group: &'frame wgpu::BindGroup){
+    pub(crate) fn draw_instanced(&'me self, material: &'me Material, render_pass: &mut RenderPass<'frame>, instances: Range<u32>, camera_bind_group: &'frame wgpu::BindGroup, lights_bind_group: &'frame BindGroup){
         render_pass.set_vertex_buffer(0, self.vertex_buffer.slice(..));
         render_pass.set_index_buffer(self.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
         render_pass.set_bind_group(0, &material.bind_group, &[]);
         render_pass.set_bind_group(1, camera_bind_group, &[]);
+        render_pass.set_bind_group(2, lights_bind_group, &[]);
         render_pass.draw_indexed(0..self.num_elements, 0, instances);
     }
 }
 
 impl<'me: 'frame, 'frame> Model {
-    pub(crate) fn draw(&'me self, render_pass: &mut RenderPass<'frame>, camera_bind_group: &'frame wgpu::BindGroup) {
-        self.draw_instanced(render_pass, 0..1, camera_bind_group);
+    pub(crate) fn draw(&'me self, render_pass: &mut RenderPass<'frame>, camera_bind_group: &'frame wgpu::BindGroup, lights_bind_group: &'frame BindGroup) {
+        self.draw_instanced(render_pass, 0..1, camera_bind_group, lights_bind_group);
     }
 
-    pub(crate) fn draw_instanced(&'me self, render_pass: &mut RenderPass<'frame>, instances: Range<u32>, camera_bind_group: &'frame wgpu::BindGroup){
+    pub(crate) fn draw_instanced(&'me self, render_pass: &mut RenderPass<'frame>, instances: Range<u32>, camera_bind_group: &'frame wgpu::BindGroup, lights_bind_group: &'frame BindGroup){
         for mesh in &self.meshes {
             let material = &self.materials[mesh.material];
-            mesh.draw_instanced(material, render_pass, instances.clone(), camera_bind_group)
+            mesh.draw_instanced(material, render_pass, instances.clone(), camera_bind_group, lights_bind_group);
         }
     }
 }
