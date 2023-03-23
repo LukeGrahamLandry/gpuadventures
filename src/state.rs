@@ -1,4 +1,7 @@
+use std::fmt::Debug;
+use std::mem::{size_of, transmute};
 use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector3, Vector4};
+use wgpu::MapMode;
 use wgpu::util::DeviceExt;
 use winit::event::WindowEvent;
 use crate::camera::{Camera, CameraController};
@@ -52,6 +55,32 @@ pub(crate) struct State {
     instances: Vec<Instance>,
     instance_buffer: wgpu::Buffer,
     depth_texture: texture::Texture,
+    boids_compute_pipeline: wgpu::ComputePipeline,
+    boids_buffers: [wgpu::Buffer; 3],
+    boids_bind_group: wgpu::BindGroup,
+    boids_render_pipeline: wgpu::RenderPipeline,
+    boids_count: usize,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct Boid {
+    position: [f32; 4],
+    velocity: [f32; 4]
+}
+
+impl Boid {
+    const ATTRIBS: [wgpu::VertexAttribute; 2] =
+        wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
+
+    fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
+        use std::mem;
+        wgpu::VertexBufferLayout {
+            array_stride: mem::size_of::<Self>() as wgpu::BufferAddress,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &Self::ATTRIBS
+        }
+    }
 }
 
 const NUM_INSTANCES_PER_ROW: u32 = 10;
@@ -191,6 +220,56 @@ impl App for State {
             multiview: None,
         });
 
+
+        let boids_render_shader = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("boids_render_shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("render_boids.wgsl").into()),
+        });
+
+        let boids_render_pipeline = ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("Boid Render Pipeline"),
+            layout: Some(&render_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &boids_render_shader,
+                entry_point: "vs_main",
+                buffers: &[
+                    ModelVertex::desc(),
+                    Boid::desc()
+                ],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &boids_render_shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: ctx.config.format,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: Some(wgpu::Face::Back),
+                polygon_mode: wgpu::PolygonMode::Fill,
+                unclipped_depth: false,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: texture::Texture::DEPTH_FORMAT,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState {
+                count: 1,
+                mask: !0,
+                alpha_to_coverage_enabled: false,
+            },
+            multiview: None,
+        });
+
         let camera = Camera {
             // position the camera one unit up and 2 units back
             // +z is out of the screen
@@ -228,6 +307,105 @@ impl App for State {
 
         let obj_model = ctx.load_model("cube.obj", &texture_bind_group_layout);
 
+        let boids_bind_group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage {
+                            read_only: true
+                        },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::COMPUTE,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Storage {
+                            read_only: false
+                        },
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                }
+            ],
+            label: Some("boids_bind_group_layout"),
+        });
+
+        let boids_count = 64;
+        let mut boids = Vec::with_capacity(boids_count);
+
+        for i in 0..boids_count {
+            boids.push(Boid {
+                position: [i as f32, (i % 10) as f32, 0.0, 1.0],
+                velocity: [0.0, 0.0, 0.01, 0.0],
+            })
+        }
+
+        let boids_buffers = [
+            ctx.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("Boids Buffer One"),
+                contents: as_raw_bytes(boids.as_slice()),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            }),
+            ctx.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("Boids Buffer Two"),
+                contents: as_raw_bytes(boids.as_slice()),
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::VERTEX,
+            }),
+            ctx.device.create_buffer_init(
+            &wgpu::util::BufferInitDescriptor {
+                label: Some("Boids Buffer Three"),
+                contents: as_raw_bytes(boids.as_slice()),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            })
+        ];
+
+        let boids_bind_group =
+            ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                layout: &boids_bind_group_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: boids_buffers[0].as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: boids_buffers[1].as_entire_binding(),
+                    }
+                ],
+                label: Some("boids_bind_group"),
+            });
+
+        let boids_compute_pipeline_layout = ctx.device.create_pipeline_layout(
+            &wgpu::PipelineLayoutDescriptor {
+                label: Some("Boids Compute Pipeline Layout"),
+                bind_group_layouts: &[
+                    &boids_bind_group_layout,
+                ],
+                push_constant_ranges: &[],
+            }
+        );
+
+        let boids_shader = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("Boids Shader"),
+            source: wgpu::ShaderSource::Wgsl(include_str!("boids.wgsl").into()),
+        });
+
+        let boids_compute_pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("Boids"),
+            layout: Some(&boids_compute_pipeline_layout),
+            module: &boids_shader,
+            entry_point: "step_boid",
+        });
+
         State {
             ctx,
             render_pipeline,
@@ -238,7 +416,12 @@ impl App for State {
             instances,
             instance_buffer,
             depth_texture,
-            obj_model
+            obj_model,
+            boids_compute_pipeline,
+            boids_buffers,
+            boids_bind_group,
+            boids_render_pipeline,
+            boids_count
         }
     }
 
@@ -261,13 +444,30 @@ impl App for State {
         self.ctx.queue.write_buffer(&self.instance_buffer, 0, as_raw_bytes(&instance_data.into_boxed_slice()));
     }
 
-
     fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
         let output = self.ctx.surface.get_current_texture()?;
         let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = self.ctx.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("Render Encoder"),
         });
+
+        {
+            // shader always reads from 0 and writes to 1
+            // copy 1 to 0 to prep for a new frame.
+            encoder.copy_buffer_to_buffer(&self.boids_buffers[1], 0, &self.boids_buffers[0], 0, self.boids_buffers[0].size());
+            // cant read out of storage so also copy that somewhere that i can read from on the cpu
+            // encoder.copy_buffer_to_buffer(&self.boids_buffers[1], 0, &self.boids_buffers[2], 0, self.boids_buffers[0].size());
+        }
+
+        {
+            let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("Boids compute pass"),
+            });
+
+            compute_pass.set_pipeline(&self.boids_compute_pipeline);
+            compute_pass.set_bind_group(0, &self.boids_bind_group, &[]);
+            compute_pass.dispatch_workgroups(self.boids_count as u32, 1, 1);
+        }
 
         {
             let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -302,9 +502,32 @@ impl App for State {
             render_pass.set_pipeline(&self.render_pipeline);
             render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
             self.obj_model.draw_instanced(&mut render_pass, 0..self.instances.len() as _, &self.camera_bind_group);
+
+            render_pass.set_pipeline(&self.boids_render_pipeline);
+            render_pass.set_vertex_buffer(1, self.boids_buffers[1].slice(..));
+            self.obj_model.draw_instanced(&mut render_pass, 0..self.boids_count as _, &self.camera_bind_group);
         }
 
         self.ctx.queue.submit(std::iter::once(encoder.finish()));
+
+
+        // let one_boid_size = size_of::<Boid>() as u64;
+        // let buffer_view = self.boids_buffers[2].slice(..);
+        //
+        // buffer_view.map_async(MapMode::Read, |result| {});
+        // self.ctx.device.poll(wgpu::Maintain::Wait);
+        //
+        // let boid_buffer = buffer_view.get_mapped_range();
+        // let first_boid_bytes = boid_buffer.as_ref();
+        // let mut fixed: [u8; 32] = [0; 32];
+        // fixed[..32].copy_from_slice(&first_boid_bytes[..32]);
+        //
+        // let first_boid: Boid = unsafe { transmute(fixed) };
+        // println!("{:?}", first_boid);
+
+        // drop(boid_buffer);
+        // self.boids_buffers[2].unmap();
+
         output.present();
 
         Ok(())
