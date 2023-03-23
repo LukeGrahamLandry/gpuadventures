@@ -18,7 +18,7 @@ var<storage, read> boids_in: array<Boid>;
 var<storage, read_write> boids_out: array<Boid>;
 
 @compute @workgroup_size(64)
-fn step_boid(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(local_invocation_id) local_id : vec3<u32>) {
+fn cs_main(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(local_invocation_id) local_id : vec3<u32>) {
     let my_index = global_id.x;
     let count = arrayLength(&boids_in);
     if (my_index >= count) {

@@ -4,9 +4,10 @@ use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Point4, Quaternion, Rotation3
 use wgpu::{MapMode, VertexBufferLayout};
 use wgpu::util::DeviceExt;
 use winit::event::WindowEvent;
-use crate::camera::{Camera, CameraController};
+use crate::camera::{Camera, CameraController, RawCamera};
 use crate::model::{Model, ModelVertex, Vertex};
 use crate::{resources, texture};
+use crate::pipeline::{AsBufferSend, BufferSendRaw};
 use crate::window::{App, WindowContext};
 
 struct Instance {
@@ -21,25 +22,16 @@ struct InstanceRaw {
     rotate: [[f32; 4]; 4],
 }
 
-impl Instance {
-    // dont convert to raw bytes boxed slice then put those in a vec then try to convert that whole thing to raw bytes.
-    // that makes sense, boxed slices are pointers, not inlined into the vec
-    fn to_raw(&self) -> InstanceRaw {
+impl BufferSendRaw for InstanceRaw {
+    const ATTRIBS: &'static [wgpu::VertexAttribute] =
+        &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4];
+}
+
+impl AsBufferSend<InstanceRaw> for Instance {
+    fn as_raw(&self) -> InstanceRaw {
         InstanceRaw {
             translate: self.position.into(),
             rotate: self.rotation.into()
-        }
-    }
-
-    const ATTRIBS: [wgpu::VertexAttribute; 5] =
-        wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4];
-
-    fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
-        use std::mem;
-        wgpu::VertexBufferLayout {
-            array_stride: mem::size_of::<InstanceRaw>() as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &Self::ATTRIBS
         }
     }
 }
@@ -74,18 +66,9 @@ struct Boid {
     velocity: [f32; 4]
 }
 
-impl Boid {
-    const ATTRIBS: [wgpu::VertexAttribute; 2] =
-        wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
-
-    fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
-        use std::mem;
-        wgpu::VertexBufferLayout {
-            array_stride: mem::size_of::<Self>() as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &Self::ATTRIBS
-        }
-    }
+impl BufferSendRaw for Boid {
+    const ATTRIBS: &'static [wgpu::VertexAttribute] =
+        &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
 }
 
 #[repr(C)]
@@ -95,18 +78,9 @@ struct PointLight {
     colour: [f32; 4]
 }
 
-impl PointLight {
-    const ATTRIBS: [wgpu::VertexAttribute; 2] =
-        wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
-
-    fn desc<'a>() -> VertexBufferLayout<'a> {
-        use std::mem;
-        wgpu::VertexBufferLayout {
-            array_stride: mem::size_of::<Self>() as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Instance,
-            attributes: &Self::ATTRIBS
-        }
-    }
+impl BufferSendRaw for PointLight {
+    const ATTRIBS: &'static [wgpu::VertexAttribute] =
+        &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
 }
 
 const NUM_INSTANCES_PER_ROW: u32 = 10;
@@ -114,77 +88,21 @@ const SPACE_BETWEEN: f32 = 5.0;
 
 impl App for State {
     fn new(mut ctx: WindowContext) -> Self {
-        // this is the shape of the data the shader can read
-        let texture_bind_group_layout =
-            ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            multisampled: false,
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            sample_type: wgpu::TextureSampleType::Float { filterable: true },  // same
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),   // as here
-                        count: None,
-                    },
-                ],
-                label: Some("texture_bind_group_layout"),
-            });
+        let texture_bind_group_layout = ctx.bind_group_layout_texture();
 
-        let shader = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("shader.wgsl").into()),
-        });
+        let camera_bind_group_layout = ctx.bind_group_layout_buffer("camera", &[
+            (wgpu::ShaderStages::VERTEX_FRAGMENT, wgpu::BufferBindingType::Uniform)
+        ]);
 
-        let camera_bind_group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }
-            ],
-            label: Some("camera_bind_group_layout"),
-        });
-
-        let lights_bind_group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage {
-                            read_only: true
-                        },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }
-            ],
-            label: Some("lights_bind_group_layout"),
-        });
+        let lights_bind_group_layout = ctx.bind_group_layout_buffer("lights", &[
+            (wgpu::ShaderStages::VERTEX_FRAGMENT, wgpu::BufferBindingType::Storage { read_only: true })
+        ]);
 
         let lights = vec![PointLight { position: [3.0, 2.0, 3.0, 1.0], colour: [1.0, 1.0, 1.0, 0.0] }];
 
-        let lights_buffer = ctx.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("lights_buffer"),
-                contents: as_raw_bytes(lights.as_slice()),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX,
-            }
+        let lights_buffer = ctx.buffer_init(
+            "Lights", &lights,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX
         );
 
         let lights_bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -198,7 +116,7 @@ impl App for State {
             label: Some("lights_bind_group"),
         });
 
-        let render_pipeline_layout = ctx.create_pipeline_layout(&[
+        let render_pipeline_layout = ctx.pipeline_layout(&[
             &texture_bind_group_layout,
             &camera_bind_group_layout,
             &lights_bind_group_layout,
@@ -225,56 +143,32 @@ impl App for State {
             })
         }).collect::<Vec<_>>();
 
-        let instance_data = instances.iter().map(&Instance::to_raw).collect::<Vec<_>>();
-        let instance_buffer = ctx.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("Instance Buffer"),
-                contents: as_raw_bytes(&instance_data.into_boxed_slice()),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-            }
+        let instance_buffer = ctx.buffer_init(
+            "Instance", &instances.as_raw(),
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
         );
 
         let depth_texture = texture::Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
 
-        let render_pipeline = ctx.create_render_pipeline(
-            "main", &render_pipeline_layout, &[ModelVertex::desc(), Instance::desc()], include_str!("shader.wgsl")
+        let render_pipeline = ctx.render_pipeline(
+            "main", &render_pipeline_layout, &[ModelVertex::desc_vert(), InstanceRaw::desc_inst()], include_str!("shader.wgsl")
         );
 
-        let boids_render_pipeline = ctx.create_render_pipeline(
-            "boids", &render_pipeline_layout, &[ModelVertex::desc(), Boid::desc()], include_str!("render_boids.wgsl")
+        let boids_render_pipeline = ctx.render_pipeline(
+            "boids", &render_pipeline_layout, &[ModelVertex::desc_vert(), Boid::desc_inst()], include_str!("render_boids.wgsl")
         );
 
-        let light_render_pipeline = {
-            let layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("Light Pipeline Layout"),
-                bind_group_layouts: &[&camera_bind_group_layout],
-                push_constant_ranges: &[],
-            });
-            ctx.create_render_pipeline(
-                "light", &layout, &[ModelVertex::desc(), PointLight::desc()], include_str!("light.wgsl")
-            )
-        };
+        let light_render_pipeline = ctx.render_pipeline(
+            "light",
+            &ctx.pipeline_layout(&[&camera_bind_group_layout]),
+            &[ModelVertex::desc_vert(), PointLight::desc_inst()], include_str!("light.wgsl")
+        );
 
-        let camera = Camera {
-            // position the camera one unit up and 2 units back
-            // +z is out of the screen
-            eye: Point3::new(0.0, 10.0, 20.0),
-            // have it look at the origin
-            target: Point3::new(0.0, 0.0, 0.0),
-            // which way is "up"
-            up: Vector3::new(0.0, 1.0, 0.0),
-            aspect: ctx.config.width as f32 / ctx.config.height as f32,
-            fovy: 45.0,
-            znear: 0.1,
-            zfar: 100.0,
-        };
+        let camera = Camera::new(&ctx);
 
-        let camera_buffer = ctx.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("Camera Buffer"),
-                contents: &camera.view_proj_bytes(),
-                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            }
+        let camera_buffer = ctx.buffer_init(
+            "Camera", &camera.as_raw(),
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST
         );
 
         let camera_bind_group = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -293,35 +187,10 @@ impl App for State {
         let obj_model = ctx.load_model("cube.obj", &texture_bind_group_layout);
         let boid_model = ctx.load_model("teapot.obj", &texture_bind_group_layout);
 
-        let boids_bind_group_layout = ctx.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage {
-                            read_only: true
-                        },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::COMPUTE,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Storage {
-                            read_only: false
-                        },
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                }
-            ],
-            label: Some("boids_bind_group_layout"),
-        });
+        let boids_bind_group_layout = ctx.bind_group_layout_buffer("boids", &[
+            (wgpu::ShaderStages::COMPUTE, wgpu::BufferBindingType::Storage { read_only: true }),
+            (wgpu::ShaderStages::COMPUTE, wgpu::BufferBindingType::Storage { read_only: false }),
+        ]);
 
         let boids_count = 64 * 3;
         let mut boids = Vec::with_capacity(boids_count);
@@ -334,24 +203,18 @@ impl App for State {
         }
 
         let boids_buffers = [
-            ctx.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("Boids Buffer One"),
-                contents: as_raw_bytes(boids.as_slice()),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            }),
-            ctx.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("Boids Buffer Two"),
-                contents: as_raw_bytes(boids.as_slice()),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::VERTEX,
-            }),
-            ctx.device.create_buffer_init(
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("Boids Buffer Three"),
-                contents: as_raw_bytes(boids.as_slice()),
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            })
+            ctx.buffer_init(
+                "boids one", &boids,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST
+            ),
+            ctx.buffer_init(
+                "boids two", &boids,
+                wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::VERTEX,
+            ),
+            ctx.buffer_init(
+                "boids three", &boids,
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            ),
         ];
 
         let boids_bind_group =
@@ -370,27 +233,11 @@ impl App for State {
                 label: Some("boids_bind_group"),
             });
 
-        let boids_compute_pipeline_layout = ctx.device.create_pipeline_layout(
-            &wgpu::PipelineLayoutDescriptor {
-                label: Some("Boids Compute Pipeline Layout"),
-                bind_group_layouts: &[
-                    &boids_bind_group_layout,
-                ],
-                push_constant_ranges: &[],
-            }
+        let boids_compute_pipeline = ctx.compute_pipeline(
+            "Boids",
+            &ctx.pipeline_layout(&[&boids_bind_group_layout]),
+            include_str!("boids.wgsl")
         );
-
-        let boids_shader = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("Boids Shader"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("boids.wgsl").into()),
-        });
-
-        let boids_compute_pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("Boids"),
-            layout: Some(&boids_compute_pipeline_layout),
-            module: &boids_shader,
-            entry_point: "step_boid",
-        });
 
         State {
             ctx,
@@ -422,7 +269,7 @@ impl App for State {
 
     fn update(&mut self) {
         self.camera_controller.update_camera(&mut self.camera);
-        self.ctx.queue.write_buffer(&self.camera_buffer, 0, &self.camera.view_proj_bytes());
+        self.ctx.write_buffer(&self.camera_buffer, &self.camera.as_raw());
 
         let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01).to_homogeneous();
         let instance_data = self.instances.iter_mut().enumerate().map(|(i, inst) | {
@@ -431,10 +278,10 @@ impl App for State {
                 inst.rotation *= frame_rot;
             }
             // inst.position -= frame_shift;
-            Instance::to_raw(inst)
+            inst.as_raw()
         }).collect::<Vec<_>>();
 
-        self.ctx.queue.write_buffer(&self.instance_buffer, 0, as_raw_bytes(&instance_data.into_boxed_slice()));
+        self.ctx.write_buffer(&self.instance_buffer, &instance_data);
 
         // Update the light
         let old_position: Point4<_> = self.lights[0].position.into();
@@ -442,7 +289,7 @@ impl App for State {
         let light_rotation = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 1.0_f32.to_radians());
         let new_position = light_rotation * old_position;
         self.lights[0].position = [new_position.x, new_position.y, new_position.z, 0.0];
-        self.ctx.queue.write_buffer(&self.lights_buffer, 0, as_raw_bytes(self.lights.as_slice()));
+        self.ctx.write_buffer(&self.lights_buffer, &self.lights);
     }
 
     fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
@@ -552,14 +399,5 @@ impl App for State {
 
     fn ctx(&mut self) -> &mut WindowContext {
         &mut self.ctx
-    }
-}
-
-pub fn as_raw_bytes<T: Sized>(p: &[T]) -> &[u8] {
-    unsafe {
-        core::slice::from_raw_parts(
-            (p as *const [T]) as *const u8,
-            core::mem::size_of::<T>() * p.len(),
-        )
     }
 }

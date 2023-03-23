@@ -1,9 +1,9 @@
 use std::io::{BufReader, Cursor};
 use std::ops::Range;
-use wgpu::{BindGroup, RenderPass};
+use wgpu::{BindGroup, RenderPass, VertexAttribute};
 use wgpu::util::DeviceExt;
 use crate::resources::load_string;
-use crate::state::as_raw_bytes;
+use crate::pipeline::BufferSendRaw;
 use crate::texture;
 use crate::window::WindowContext;
 
@@ -27,7 +27,7 @@ pub struct Model {
 pub struct Material {
     pub name: String,
     pub diffuse_texture: texture::Texture,
-    pub bind_group: wgpu::BindGroup,
+    pub bind_group: BindGroup,
 }
 
 pub struct Mesh {
@@ -67,8 +67,8 @@ impl<'me: 'frame, 'frame> Model {
 }
 
 impl WindowContext {
-    pub fn load_model(&mut self, file_name: &str, layout: &wgpu::BindGroupLayout) -> Model {
-        let obj_text = load_string(file_name);
+    pub fn load_model(&mut self, obj_file_name: &str, layout: &wgpu::BindGroupLayout) -> Model {
+        let obj_text = load_string(obj_file_name);
         let obj_cursor = Cursor::new(obj_text);
         let mut obj_reader = BufReader::new(obj_cursor);
 
@@ -133,19 +133,15 @@ impl WindowContext {
                     })
                     .collect::<Vec<_>>();
 
-                let vertex_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(&format!("{:?} Vertex Buffer", file_name)),
-                    contents: as_raw_bytes(&vertices),
-                    usage: wgpu::BufferUsages::VERTEX,
-                });
-                let index_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                    label: Some(&format!("{:?} Index Buffer", file_name)),
-                    contents: as_raw_bytes(&m.mesh.indices),
-                    usage: wgpu::BufferUsages::INDEX,
-                });
+                let vertex_buffer = self.buffer_init(
+                    obj_file_name, &vertices, wgpu::BufferUsages::VERTEX
+                );
+                let index_buffer = self.buffer_init(
+                    obj_file_name, &m.mesh.indices, wgpu::BufferUsages::INDEX
+                );
 
                 Mesh {
-                    name: file_name.to_string(),
+                    name: obj_file_name.to_string(),
                     vertex_buffer,
                     index_buffer,
                     num_elements: m.mesh.indices.len() as u32,
@@ -158,19 +154,10 @@ impl WindowContext {
     }
 }
 
-impl ModelVertex {
-    const ATTRIBS: [wgpu::VertexAttribute; 3] =
-        wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x2];
+impl BufferSendRaw for ModelVertex {
+    const ATTRIBS: &'static [VertexAttribute] = &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x2];
 }
 
-impl Vertex for ModelVertex {
-    fn desc<'a>() -> wgpu::VertexBufferLayout<'a> {
-        use std::mem;
-
-        wgpu::VertexBufferLayout {
-            array_stride: mem::size_of::<Self>() as wgpu::BufferAddress,
-            step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &Self::ATTRIBS,
-        }
-    }
+impl BufferSendRaw for u32 {
+    const ATTRIBS: &'static [VertexAttribute] = &wgpu::vertex_attr_array![0 => Uint32];
 }

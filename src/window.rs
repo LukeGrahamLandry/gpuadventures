@@ -1,5 +1,5 @@
 use std::time::Instant;
-use wgpu::PresentMode;
+use wgpu::{Buffer, BufferBindingType, BufferUsages, PresentMode, ShaderStages};
 use winit::event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::{Window, WindowBuilder};
