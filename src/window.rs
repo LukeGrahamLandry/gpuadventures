@@ -1,8 +1,8 @@
 use std::time::Instant;
 use wgpu::{Buffer, BufferBindingType, BufferUsages, PresentMode, ShaderStages};
-use winit::event::{ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent};
+use winit::event::{DeviceEvent, ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
-use winit::window::{Window, WindowBuilder};
+use winit::window::{CursorGrabMode, Window, WindowBuilder};
 
 pub struct WindowContext {
     pub surface: wgpu::Surface,
@@ -50,9 +50,14 @@ impl FrameTimer {
     }
 }
 
+// Considered putting an on_exit method but feels more resilient to impl Drop if I ever actually need it.
 pub trait App {
     fn new(ctx: WindowContext) -> Self;
-    fn input(&mut self, event: &WindowEvent) -> bool;
+    /// Return false to catch the event and prevent further handler (ie. make ESC not quit the window)
+    fn handle_window_event(&mut self, event: &WindowEvent) -> bool;
+    // winit::event::WindowEvent::CursorMoved warns against using it for 3D camera control so now we have two event callbacks
+    fn handle_device_event(&mut self, event: &DeviceEvent);
+    /// Just called before render. But there's a semantic separation and I think it's nice to put it in the same impl block.
     fn update(&mut self);
     fn render(&mut self) -> Result<(), wgpu::SurfaceError>;
     fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>);
@@ -63,6 +68,8 @@ impl WindowContext {
     async fn new() -> (WindowContext, EventLoop<()>) {
         let event_loop = EventLoop::new();
         let window = WindowBuilder::new().build(&event_loop).unwrap();
+        window.set_cursor_grab(CursorGrabMode::Locked).unwrap();
+        window.set_cursor_visible(false);
 
         let size = window.inner_size();
 
@@ -131,10 +138,11 @@ impl WindowContext {
         let mut vsync_on = true;
         println!("start; present_mode={:?}", app.ctx().config.present_mode);
         event_loop.run(move |event, _, control_flow| match event {
+            Event::DeviceEvent { ref event, .. } => { app.handle_device_event(event); }
             Event::WindowEvent {
                 ref event,
                 window_id,
-            } if window_id == app.ctx().window.id() => if !app.input(event) {
+            } if window_id == app.ctx().window.id() => if !app.handle_window_event(event) {
                 match event {
                     WindowEvent::CloseRequested
                     | WindowEvent::KeyboardInput {

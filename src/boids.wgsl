@@ -11,11 +11,20 @@ struct BoundingSphere {
 //
 //}
 
+struct Ball {
+    position: vec4<f32>,
+    velocity: vec4<f32>,
+    radius: vec4<f32>
+};
+
 @group(0) @binding(0)
 var<storage, read> boids_in: array<Boid>;
 
 @group(0) @binding(1)
 var<storage, read_write> boids_out: array<Boid>;
+
+@group(0) @binding(2)
+var<storage, read> balls: array<Ball>;
 
 @compute @workgroup_size(64)
 fn cs_main(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(local_invocation_id) local_id : vec3<u32>) {
@@ -71,6 +80,33 @@ fn cs_main(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(local_
         }
     }
 
+    var pull: vec4<f32> = vec4<f32>(0.0, 0.0, 0.0, 0.0);
+    for (i=0u;i<arrayLength(&balls);i++){
+        if (balls[i].radius.y == 0.0){
+            continue;
+        }
+
+        let pos = balls[i].position;
+        if (abs(pos.x) > bounds || abs(pos.y) > bounds || pos.y < 0.0 || abs(pos.z) > bounds){
+            continue;
+        }
+
+        let vel = balls[i].velocity;
+        let radius = balls[i].radius.x;
+
+        for (var j=-10;j<10;j++){
+            let check_pos = pos + (vel * f32(j));
+            let dist = distance(my_position, check_pos);
+            if (dist < abs(radius)) {
+                if (radius > 0.0) {
+                    pull += normalize(my_position - check_pos);
+                } else {
+                    pull += normalize(check_pos - my_position);
+                }
+            }
+        }
+    }
+
     let average_position = sum_positions / (f32(near_count));  // one lone boid includes itself so never devides by 0
     var towards_dir: vec4<f32> = normalize(average_position - my_position);
 
@@ -82,11 +118,16 @@ fn cs_main(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(local_
     towards_dir = clamp(towards_dir, vec4<f32>(-1.0, -1.0, -1.0, 0.0), vec4<f32>(1.0, 1.0, 1.0, 0.0));
     separation_dir = clamp(separation_dir, vec4<f32>(-1.0, -1.0, -1.0, 0.0), vec4<f32>(1.0, 1.0, 1.0, 0.0));
     align_dir = clamp(align_dir, vec4<f32>(-1.0, -1.0, -1.0, 0.0), vec4<f32>(1.0, 1.0, 1.0, 0.0));
+    pull = clamp(pull, vec4<f32>(-1.0, -1.0, -1.0, 0.0), vec4<f32>(1.0, 1.0, 1.0, 0.0));
 
     var delta_velocity: vec4<f32> = (separation_dir * 0.2) + (towards_dir * 0.15) + (align_dir * 0.001);
 
     if (length(collide) > 0.1){
         delta_velocity += collide;
+    }
+
+    if (length(pull) > 0.1){
+        delta_velocity += pull * 1.2;
     }
 
     var new_velocity: vec4<f32> = (my_direction * 1.0) + (delta_velocity * 0.2);

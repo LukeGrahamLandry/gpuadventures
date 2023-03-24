@@ -3,8 +3,8 @@ use std::mem::{size_of, transmute};
 use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Point4, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector3, Vector4};
 use wgpu::{MapMode, VertexBufferLayout};
 use wgpu::util::DeviceExt;
-use winit::event::WindowEvent;
-use crate::camera::{Camera, CameraController, RawCamera};
+use winit::event::{DeviceEvent, ElementState, KeyboardInput, VirtualKeyCode, WindowEvent};
+use crate::camera::{Camera, CameraController, FullCamera, RawCamera};
 use crate::model::{Model, ModelVertex, Vertex};
 use crate::{resources, texture};
 use crate::pipeline::{AsBufferSend, BufferSendRaw};
@@ -40,10 +40,9 @@ pub(crate) struct State {
     pub(crate) ctx: WindowContext,
     render_pipeline: wgpu::RenderPipeline,
     obj_model: Model,
-    camera: Camera,
+    camera: FullCamera,
     camera_buffer: wgpu::Buffer,
     camera_bind_group: wgpu::BindGroup,
-    camera_controller: CameraController,
     instances: Vec<Instance>,
     instance_buffer: wgpu::Buffer,
     depth_texture: texture::Texture,
@@ -57,6 +56,9 @@ pub(crate) struct State {
     lights_buffer: wgpu::Buffer,
     lights: Vec<PointLight>,
     light_render_pipeline: wgpu::RenderPipeline,
+    balls_buffer: wgpu::Buffer,
+    balls: Vec<Ball>,
+    balls_instance_buffer: wgpu::Buffer,
 }
 
 #[repr(C)]
@@ -69,6 +71,19 @@ struct Boid {
 impl BufferSendRaw for Boid {
     const ATTRIBS: &'static [wgpu::VertexAttribute] =
         &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug)]
+struct Ball {
+    position: [f32; 4],
+    velocity: [f32; 4],
+    radius: [f32; 4]
+}
+
+impl BufferSendRaw for Ball {
+    const ATTRIBS: &'static [wgpu::VertexAttribute] =
+        &wgpu::vertex_attr_array![5 => Float32x4, 6=> Float32x4, 7 => Float32x4];
 }
 
 #[repr(C)]
@@ -128,7 +143,7 @@ impl App for State {
                 let z = SPACE_BETWEEN * (z as f32 - NUM_INSTANCES_PER_ROW as f32 / 2.0);
                 let position: Vector3<f32> = Vector3::new(x, 0.0,  z);
 
-                let rotation = if position.is_empty() {
+                let rotation = if position.norm() == 0.0 {
                     // this is needed so an object at (0, 0, 0) won't get scaled to zero
                     // as Quaternions can effect scale if they're not created correctly
                     UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 0.0, 1.0)), 0.0)
@@ -164,7 +179,7 @@ impl App for State {
             &[ModelVertex::desc_vert(), PointLight::desc_inst()], include_str!("light.wgsl")
         );
 
-        let camera = Camera::new(&ctx);
+        let camera = FullCamera::new(&ctx);
 
         let camera_buffer = ctx.buffer_init(
             "Camera", &camera.as_raw(),
@@ -182,14 +197,13 @@ impl App for State {
             label: Some("camera_bind_group"),
         });
 
-        let camera_controller = CameraController::new(0.2);
-
         let obj_model = ctx.load_model("cube.obj", &texture_bind_group_layout);
         let boid_model = ctx.load_model("teapot.obj", &texture_bind_group_layout);
 
         let boids_bind_group_layout = ctx.bind_group_layout_buffer("boids", &[
             (wgpu::ShaderStages::COMPUTE, wgpu::BufferBindingType::Storage { read_only: true }),
             (wgpu::ShaderStages::COMPUTE, wgpu::BufferBindingType::Storage { read_only: false }),
+            (wgpu::ShaderStages::COMPUTE, wgpu::BufferBindingType::Storage { read_only: true })
         ]);
 
         let boids_count = 64 * 3;
@@ -217,6 +231,32 @@ impl App for State {
             ),
         ];
 
+        let empty_ball = Ball {
+            position: [0.0, 0.0, 0.0, 0.0],
+            velocity: [0.0, 0.0, 0.0, 0.0],
+            radius: [0.0, 0.0, 0.0, 0.0],
+        };
+
+        let mut balls: Vec<Ball> = (0..50).into_iter().map(|i| empty_ball).collect();
+
+        balls[0] = Ball {
+            position: [5.0, 25.0, 5.0, 1.0],
+            velocity: [0.0, 1.0, 0.0, 0.0],
+            radius: [5.0, 1.0, 0.0, 0.0],
+        };
+
+        let balls_data = balls_to_instances(&balls);
+
+        let balls_instance_buffer = ctx.buffer_init(
+            "balls instances", &balls_data,
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
+        );
+
+        let balls_buffer = ctx.buffer_init(
+            "boids balls", &balls,
+            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        );
+
         let boids_bind_group =
             ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 layout: &boids_bind_group_layout,
@@ -228,6 +268,10 @@ impl App for State {
                     wgpu::BindGroupEntry {
                         binding: 1,
                         resource: boids_buffers[1].as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: balls_buffer.as_entire_binding(),
                     }
                 ],
                 label: Some("boids_bind_group"),
@@ -242,10 +286,9 @@ impl App for State {
         State {
             ctx,
             render_pipeline,
-            camera,
             camera_buffer,
             camera_bind_group,
-            camera_controller,
+            camera,
             instances,
             instance_buffer,
             depth_texture,
@@ -259,16 +302,51 @@ impl App for State {
             lights_bind_group,
             lights_buffer,
             lights,
-            light_render_pipeline
+            light_render_pipeline,
+            balls_buffer,
+            balls,
+            balls_instance_buffer
         }
     }
 
-    fn input(&mut self, event: &WindowEvent) -> bool {
-        self.camera_controller.process_events(event)
+    fn handle_device_event(&mut self, event: &DeviceEvent) {
+        self.camera.handle_device_event(event);
+    }
+
+    fn handle_window_event(&mut self, event: &WindowEvent) -> bool {
+        self.camera.handle_window_event(event);
+        let my_pos = self.camera.camera.position.to_homogeneous();
+        // let my_pos = (self.camera.projection.calc_matrix().try_inverse().unwrap().transform_point(&Point3::origin())).to_homogeneous();
+        let facing = self.camera.camera.facing().normalize();
+
+        if let WindowEvent::KeyboardInput {
+                input: KeyboardInput {
+                    virtual_keycode: Some(keycode),
+                    ..
+                },
+                ..
+            } = event {
+            if keycode == &VirtualKeyCode::B {
+                self.balls[0] = Ball {
+                    position: my_pos.into(),
+                    velocity: facing.to_homogeneous().into(),
+                    radius: [25.0, 1.0, 0.0, 0.0],
+                };
+            }
+            if keycode == &VirtualKeyCode::N {
+                self.balls[0] = Ball {
+                    position: my_pos.into(),
+                    velocity: facing.to_homogeneous().into(),
+                    radius: [-25.0, 1.0, 0.0, 0.0],
+                };
+            }
+        }
+
+        false
     }
 
     fn update(&mut self) {
-        self.camera_controller.update_camera(&mut self.camera);
+        self.camera.update();
         self.ctx.write_buffer(&self.camera_buffer, &self.camera.as_raw());
 
         let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01).to_homogeneous();
@@ -290,6 +368,30 @@ impl App for State {
         let new_position = light_rotation * old_position;
         self.lights[0].position = [new_position.x, new_position.y, new_position.z, 0.0];
         self.ctx.write_buffer(&self.lights_buffer, &self.lights);
+
+        // Update balls
+        self.balls.iter_mut().for_each(|ball| {
+            if ball.radius[1] == 0.0 {
+                return;
+            }
+
+            let mut pos = Point4::from(ball.position);
+            let mut velocity = Vector4::from(ball.velocity);
+
+            let gravity = -0.01;
+            // velocity.y += gravity;
+            pos += velocity;
+
+            if pos.y < -50.0 {
+                ball.radius[1] = 0.0;
+            }
+
+            ball.position = pos.into();
+            ball.velocity = velocity.into();
+        });
+
+
+        self.ctx.write_buffer(&self.balls_buffer, &self.balls);
     }
 
     fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
@@ -348,16 +450,24 @@ impl App for State {
                 }),
             });
 
-
+            // draw the ground cubes
             render_pass.set_pipeline(&self.render_pipeline);
             render_pass.set_bind_group(2, &self.lights_bind_group, &[]);
             render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
             self.obj_model.draw_instanced(&mut render_pass, 0..self.instances.len() as _, &self.camera_bind_group, &self.lights_bind_group);
 
+            // draw the balls as cubes
+            let balls_data = balls_to_instances(&self.balls);
+            self.ctx.write_buffer(&self.balls_instance_buffer, &balls_data);
+            render_pass.set_vertex_buffer(1, self.balls_instance_buffer.slice(..));
+            self.obj_model.draw_instanced(&mut render_pass, 0..balls_data.len() as _, &self.camera_bind_group, &self.lights_bind_group);
+
+            // draw the boids
             render_pass.set_pipeline(&self.boids_render_pipeline);
             render_pass.set_vertex_buffer(1, self.boids_buffers[1].slice(..));
             self.boid_model.draw_instanced(&mut render_pass, 0..self.boids_count as _, &self.camera_bind_group, &self.lights_bind_group);
 
+            // draw the lights
             render_pass.set_pipeline(&self.light_render_pipeline);
             render_pass.set_vertex_buffer(0, self.obj_model.meshes[0].vertex_buffer.slice(..));
             render_pass.set_index_buffer(self.obj_model.meshes[0].index_buffer.slice(..), wgpu::IndexFormat::Uint32);
@@ -368,24 +478,6 @@ impl App for State {
 
         self.ctx.queue.submit(std::iter::once(encoder.finish()));
 
-
-        // let one_boid_size = size_of::<Boid>() as u64;
-        // let buffer_view = self.boids_buffers[2].slice(..);
-        //
-        // buffer_view.map_async(MapMode::Read, |result| {});
-        // self.ctx.device.poll(wgpu::Maintain::Wait);
-        //
-        // let boid_buffer = buffer_view.get_mapped_range();
-        // let first_boid_bytes = boid_buffer.as_ref();
-        // let mut fixed: [u8; 32] = [0; 32];
-        // fixed[..32].copy_from_slice(&first_boid_bytes[..32]);
-        //
-        // let first_boid: Boid = unsafe { transmute(fixed) };
-        // println!("{:?}", first_boid);
-
-        // drop(boid_buffer);
-        // self.boids_buffers[2].unmap();
-
         output.present();
 
         Ok(())
@@ -394,10 +486,20 @@ impl App for State {
     fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
         if self.ctx.resize(new_size) {
             self.depth_texture = texture::Texture::create_depth_texture(&self.ctx.device, &self.ctx.config, "depth_texture");
+            self.camera.resize(new_size);
         }
     }
 
     fn ctx(&mut self) -> &mut WindowContext {
         &mut self.ctx
     }
+}
+
+fn balls_to_instances(balls: &Vec<Ball>) -> Vec<InstanceRaw> {
+    balls.iter().map(|ball| {
+        InstanceRaw {
+            translate: if ball.radius[1] != 0.0 { [ball.position[0], ball.position[1], ball.position[2], 0.0] } else { [0.0, -50.0, 0.0, 0.0] },
+            rotate: Matrix4::identity().into(),
+        }
+    }).collect()
 }
