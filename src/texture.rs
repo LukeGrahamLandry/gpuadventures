@@ -8,7 +8,7 @@ pub struct Texture {
 }
 
 impl Texture {
-    pub fn from_file(device: &wgpu::Device, queue: &wgpu::Queue, file_name: &str ) -> Self {
+    pub fn from_file(device: &wgpu::Device, queue: &wgpu::Queue, file_name: &str) -> Self {
         let bytes = load_binary(file_name);
         let img = image::load_from_memory(&*bytes).expect("Failed to decode image.");
         Self::from_image(device, queue, &img, Some(file_name))

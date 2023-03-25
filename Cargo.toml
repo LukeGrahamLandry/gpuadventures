@@ -10,6 +10,7 @@ env_logger = "0.10"
 pollster = "0.3.0"
 nalgebra = "0.32.2"
 fileformats = { path = "fileformats", version = "0.1.0" }
+noise = "0.8.2"
 
 [dependencies.image]
 version = "0.24"

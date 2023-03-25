@@ -1,14 +1,16 @@
 use std::fmt::Debug;
 use std::mem::{size_of, transmute};
-use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Point4, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector3, Vector4};
+use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Point4, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector2, Vector3, Vector4};
 use wgpu::{MapMode, VertexBufferLayout};
 use wgpu::util::DeviceExt;
 use winit::event::{DeviceEvent, ElementState, KeyboardInput, VirtualKeyCode, WindowEvent};
 use crate::camera::{Camera, CameraController, FullCamera, RawCamera};
-use crate::model::{Model, ModelVertex, Vertex};
+use crate::model::{Material, Model, ModelVertex, Vertex};
 use crate::{resources, texture};
 use crate::pipeline::{AsBufferSend, BufferSendRaw};
 use crate::window::{App, WindowContext};
+use noise::{NoiseFn, Perlin, Seedable, Simplex};
+use crate::terrain::Chunk;
 
 struct Instance {
     position: Vector4<f32>,
@@ -59,6 +61,9 @@ pub(crate) struct State {
     balls_buffer: wgpu::Buffer,
     balls: Vec<Ball>,
     balls_instance_buffer: wgpu::Buffer,
+    chunk: Chunk,
+    chunk_model: Model,
+    chunk_instance_buffer: wgpu::Buffer,
 }
 
 #[repr(C)]
@@ -141,7 +146,9 @@ impl App for State {
             (0..NUM_INSTANCES_PER_ROW).map(move |x| {
                 let x = SPACE_BETWEEN * (x as f32 - NUM_INSTANCES_PER_ROW as f32 / 2.0);
                 let z = SPACE_BETWEEN * (z as f32 - NUM_INSTANCES_PER_ROW as f32 / 2.0);
-                let position: Vector3<f32> = Vector3::new(x, 0.0,  z);
+                let y = 0.0;
+
+                let position: Vector3<f32> = Vector3::new(x, y,  z);
 
                 let rotation = if position.norm() == 0.0 {
                     // this is needed so an object at (0, 0, 0) won't get scaled to zero
@@ -283,6 +290,32 @@ impl App for State {
             include_str!("boids.wgsl")
         );
 
+        let chunk = Chunk::new(Vector2::new(100, 0));
+        let chunk_mesh = ctx.bake_chunk_model(&chunk);
+
+        let chunk_texture = texture::Texture::from_file(&ctx.device, &ctx.queue, "happy_little_tree.png");
+        let chunk_bind_group = ctx.bind_group_texture(&texture_bind_group_layout, &chunk_texture);
+
+        let chunk_model = Model {
+            meshes: vec![chunk_mesh],
+            materials: vec![
+                Material {
+                    name: "chunk".to_string(),
+                    diffuse_texture: chunk_texture,
+                    bind_group: chunk_bind_group,
+                }
+            ],
+        };
+
+        let chunk_instance_buffer = ctx.buffer_init(
+            "Chunk Instance", &Instance {
+                position: Vector4::new(0.0, 0.0, 0.0, 0.0),
+                rotation: Matrix4::identity(),
+            }.as_raw(),
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
+        );
+
+
         State {
             ctx,
             render_pipeline,
@@ -305,7 +338,10 @@ impl App for State {
             light_render_pipeline,
             balls_buffer,
             balls,
-            balls_instance_buffer
+            balls_instance_buffer,
+            chunk,
+            chunk_model,
+            chunk_instance_buffer
         }
     }
 
@@ -456,11 +492,16 @@ impl App for State {
             render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
             self.obj_model.draw_instanced(&mut render_pass, 0..self.instances.len() as _, &self.camera_bind_group, &self.lights_bind_group);
 
+            // draw the terrain
+            render_pass.set_vertex_buffer(1, self.chunk_instance_buffer.slice(..));
+            self.chunk_model.draw(&mut render_pass, &self.camera_bind_group, &self.lights_bind_group);
+
             // draw the balls as cubes
             let balls_data = balls_to_instances(&self.balls);
             self.ctx.write_buffer(&self.balls_instance_buffer, &balls_data);
             render_pass.set_vertex_buffer(1, self.balls_instance_buffer.slice(..));
             self.obj_model.draw_instanced(&mut render_pass, 0..balls_data.len() as _, &self.camera_bind_group, &self.lights_bind_group);
+
 
             // draw the boids
             render_pass.set_pipeline(&self.boids_render_pipeline);

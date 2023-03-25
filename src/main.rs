@@ -8,6 +8,7 @@ mod camera;
 mod model;
 mod resources;
 mod pipeline;
+mod terrain;
 
 fn main() {
     env_logger::init();

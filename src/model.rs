@@ -1,10 +1,11 @@
 use std::io::{BufReader, Cursor};
 use std::ops::Range;
-use wgpu::{BindGroup, RenderPass, VertexAttribute};
+use wgpu::{BindGroup, BindGroupLayout, Buffer, RenderPass, VertexAttribute};
 use wgpu::util::DeviceExt;
 use crate::resources::load_string;
 use crate::pipeline::BufferSendRaw;
 use crate::texture;
+use crate::texture::Texture;
 use crate::window::WindowContext;
 
 pub trait Vertex {
@@ -90,20 +91,7 @@ impl WindowContext {
             let diffuse_texture = texture::Texture::from_file(&self.device, &self.queue, &m.diffuse_texture);
 
             // this puts the actual data we care about in the right shape to give the shader
-            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                layout,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(&diffuse_texture.view),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&diffuse_texture.sampler),
-                    },
-                ],
-                label: Some(&*m.name),
-            });
+            let bind_group = self.bind_group_texture(layout, &diffuse_texture);
 
             materials.push(Material {
                 name: m.name,
@@ -151,6 +139,23 @@ impl WindowContext {
             .collect::<Vec<_>>();
 
         Model { meshes, materials }
+    }
+
+    pub(crate) fn bind_group_texture(&self, layout: &BindGroupLayout, texture: &Texture) -> BindGroup {
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&texture.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&texture.sampler),
+                },
+            ],
+            label: Some("texture"),
+        })
     }
 }
 

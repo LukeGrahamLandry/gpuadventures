@@ -36,7 +36,7 @@ fn cs_main(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(local_
 
     var my_position: vec4<f32> = boids_in[my_index].position;
 
-    let bounds = 50.0;
+    let bounds = 150.0;
     let clamp_bounds = bounds + 5.0;
     my_position = clamp(my_position, vec4<f32>(-clamp_bounds, 0.0, -clamp_bounds, 1.0), vec4<f32>(clamp_bounds, clamp_bounds * 2.0, clamp_bounds, 1.0));
 
