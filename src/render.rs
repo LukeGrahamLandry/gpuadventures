@@ -1,5 +1,5 @@
 use nalgebra::{Matrix4, Point4, Unit, UnitQuaternion, Vector3, Vector4};
-use wgpu::{BindGroup, BindGroupLayout, Buffer, CommandEncoder, PipelineLayout, RenderPass, RenderPipeline, SurfaceError, SurfaceTexture};
+use wgpu::{BindGroup, BindGroupLayout, Buffer, PipelineLayout, RenderPass, RenderPipeline};
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, WindowEvent};
 use crate::model::ModelVertex;
@@ -7,7 +7,7 @@ use crate::pipeline::{AsBufferSend, BufferSendRaw};
 use crate::systems::camera::FullCamera;
 use crate::texture;
 use crate::texture::Texture;
-use crate::window::{App, WindowContext};
+use crate::window::WindowContext;
 
 pub struct Instance {
     pub position: Vector4<f32>,
@@ -84,7 +84,7 @@ impl RenderSystem {
             &lights_bind_group_layout,
         ]);
 
-        let depth_texture = texture::Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
+        let depth_texture = Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
 
         let render_pipeline = ctx.render_pipeline(
             "main", &render_pipeline_layout, &[ModelVertex::desc_vert(), InstanceRaw::desc_inst()], include_str!("shaders/shader.wgsl")
@@ -113,22 +113,18 @@ impl RenderSystem {
 
     pub fn update(&mut self, ctx: &mut WindowContext) {
         self.camera.update(ctx);
-
-        // Update the light
-        let old_position: Point4<_> = self.lights[0].position.into();
-        let old_position = old_position.xyz();
-        let light_rotation = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 1.0_f32.to_radians());
-        let new_position = light_rotation * old_position;
-        self.lights[0].position = [new_position.x, new_position.y, new_position.z, 0.0];
-        ctx.write_buffer(&self.lights_buffer, &self.lights);
     }
-
 
     pub fn resize(&mut self, ctx: &mut WindowContext, new_size: &PhysicalSize<u32>) {
         if ctx.resize(new_size) {
             self.depth_texture = Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
-            self.camera.resize(ctx, &new_size);
+            self.camera.resize(ctx, new_size);
         }
     }
 }
 
+pub struct FrameRenderContext<'frame> {
+    pub ctx: &'frame WindowContext,
+    pub renderer: &'frame RenderSystem,
+    pub render_pass: RenderPass<'frame>
+}

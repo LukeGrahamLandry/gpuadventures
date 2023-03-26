@@ -1,16 +1,15 @@
-use nalgebra::{Unit, UnitQuaternion, Vector3};
+use nalgebra::{Unit, UnitQuaternion, Vector3, Vector4};
 use wgpu::{RenderPass, SurfaceError};
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, WindowEvent};
-use crate::model::Model;
+use crate::model::{Model, ModelInstanceGroup};
 use crate::pipeline::AsBufferSend;
-use crate::render::{Instance, RenderSystem};
+use crate::render::{FrameRenderContext, Instance, RenderSystem};
 use crate::window::{App, WindowContext};
 
 pub(crate) struct CubesSystem {
     instances: Vec<Instance>,
-    instance_buffer: wgpu::Buffer,
-    obj_model: Model,
+    models: ModelInstanceGroup,
 }
 
 const NUM_INSTANCES_PER_ROW: u32 = 10;
@@ -46,19 +45,22 @@ impl CubesSystem {
             wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
         );
 
-        let obj_model = ctx.load_model("cube.obj", &renderer.texture_bind_group_layout);
+        let models = ModelInstanceGroup {
+            model: ctx.load_model("cube.obj", &renderer.texture_bind_group_layout),
+            instance_count: instances.len(),
+            instance_buffer,
+        };
 
         CubesSystem {
             instances,
-            instance_buffer,
-            obj_model
+            models
         }
     }
 
     pub(crate) fn update(&mut self, ctx: &mut WindowContext) {
         let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01).to_homogeneous();
         let instance_data = self.instances.iter_mut().enumerate().map(|(i, inst) | {
-            // let frame_shift = Vector4::new(0.0, if self.ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0, 0.0);
+            // let frame_shift = Vector4::new(0.0, if ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0, 0.0);
             if i % 2 == 0 {
                 inst.rotation *= frame_rot;
             }
@@ -66,13 +68,11 @@ impl CubesSystem {
             inst.as_raw()
         }).collect::<Vec<_>>();
 
-        ctx.write_buffer(&self.instance_buffer, &instance_data);
+        ctx.write_buffer(&self.models.instance_buffer, &instance_data);
     }
 
-    pub(crate) fn render<'app>(&'app mut self, renderer: &'app RenderSystem, render_pass: &mut RenderPass<'app>) {
-        render_pass.set_pipeline(&renderer.render_pipeline);
-        render_pass.set_bind_group(2, &renderer.lights_bind_group, &[]);
-        render_pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
-        self.obj_model.draw_instanced(render_pass, 0..self.instances.len() as _, &renderer.camera.camera_bind_group, &renderer.lights_bind_group);
+    pub(crate) fn render<'f>(&'f mut self, frame: &mut FrameRenderContext<'f>) {
+        frame.render_pass.set_pipeline(&frame.renderer.render_pipeline);
+        frame.draw_models(&self.models);
     }
 }

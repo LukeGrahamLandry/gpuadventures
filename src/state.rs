@@ -13,7 +13,7 @@ use crate::systems::camera::FullCamera;
 use crate::systems::boids::BoidsSystem;
 use crate::systems::balls::BallsSystem;
 use crate::systems::terrain::{Chunk, TerrainSystem};
-use crate::render::{RenderSystem};
+use crate::render::{FrameRenderContext, RenderSystem};
 use crate::systems::cubes::CubesSystem;
 use crate::systems::lights::LightsSystem;
 
@@ -49,7 +49,6 @@ impl App for State {
     fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool {
         self.renderer.handle_window_event(ctx, event);
         self.balls.handle_window_event(ctx, &self.renderer.camera, event);
-        self.cubes.update(ctx);
         false
     }
 
@@ -60,6 +59,8 @@ impl App for State {
     fn update(&mut self, ctx: &mut WindowContext) {
         self.renderer.update(ctx);
         self.balls.update(ctx);
+        self.lights.update(ctx, &mut self.renderer);
+        self.cubes.update(ctx);
     }
 
     fn render(&mut self, ctx: &mut WindowContext) -> Result<(), wgpu::SurfaceError> {
@@ -75,42 +76,20 @@ impl App for State {
         let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
 
         {
-            let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("Render Pass"),
-                color_attachments: &[
-                    Some(wgpu::RenderPassColorAttachment {
-                        view: &view,
-                        resolve_target: None,
-                        ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(
-                                wgpu::Color {
-                                    r: 0.1,
-                                    g: 0.2,
-                                    b: 0.3,
-                                    a: 1.0,
-                                }
-                            ),
-                            store: true,
-                        }
-                    })
-                ],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: &self.renderer.depth_texture.view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(1.0),
-                        store: true,
-                    }),
-                    stencil_ops: None,
-                }),
-            });
+            let render_pass = ctx.render_pass(&mut encoder, &view, &self.renderer.depth_texture.view);
 
-            // i_suck_and_my_tests_are_order_dependent!
-            self.cubes.render(&self.renderer, &mut render_pass);
-            self.terrain.render(ctx, &mut render_pass, &self.renderer);
-            self.balls.render(ctx, &mut render_pass, &self.renderer);
-            self.lights.render(&mut render_pass, &self.renderer);
-            self.boids.render(&self.renderer, &mut render_pass);
-        };
+            let mut frame = FrameRenderContext {
+                ctx,
+                renderer: &self.renderer,
+                render_pass
+            };
+
+            self.lights.render(&mut frame);
+            self.terrain.render(&mut frame);
+            self.cubes.render(&mut frame);
+            self.boids.render(&mut frame);
+            self.balls.render(&mut frame);
+        }
 
         ctx.queue.submit(std::iter::once(encoder.finish()));
 

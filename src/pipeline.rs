@@ -147,6 +147,37 @@ impl WindowContext {
             multiview: None,
         })
     }
+
+    pub(crate) fn render_pass<'f>(&self, encoder: &'f mut CommandEncoder, screen_texture: &'f TextureView, depth_texture: &'f TextureView) -> RenderPass<'f> {
+        encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Render Pass"),
+            color_attachments: &[
+                Some(wgpu::RenderPassColorAttachment {
+                    view: screen_texture,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(
+                            wgpu::Color {
+                                r: 0.1,
+                                g: 0.2,
+                                b: 0.3,
+                                a: 1.0,
+                            }
+                        ),
+                        store: true,
+                    }
+                })
+            ],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth_texture,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: true,
+                }),
+                stencil_ops: None,
+            }),
+        })
+    }
 }
 
 /// Marker for a type that transmute_to_bytes can directly called on and be sent to the gpu in a buffer.
@@ -183,7 +214,6 @@ pub trait AsBufferSend<T: BufferSendRaw> {
     fn as_raw(&self) -> T;
 }
 
-// T: !Vec<_> (nested = crash)
 impl<T, R> AsBufferSend<Vec<R>> for Vec<T> where T: AsBufferSend<R>, R: BufferSendRaw {
     // dont convert to raw bytes boxed slice then put those in a vec then try to convert that whole thing to raw bytes.
     // that makes sense, boxed slices are pointers, not inlined into the vec
@@ -192,6 +222,7 @@ impl<T, R> AsBufferSend<Vec<R>> for Vec<T> where T: AsBufferSend<R>, R: BufferSe
     }
 }
 
+// T: !Vec<_> (nested = crash)
 impl<T> BufferSendRaw for Vec<T> where T: BufferSendRaw {
     fn as_buffer_bytes(&self) -> &[u8] {
         slice_to_bytes(self.as_slice())

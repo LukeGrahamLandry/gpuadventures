@@ -1,9 +1,9 @@
 use nalgebra::{Matrix4, Point4, Vector4};
 use wgpu::{Buffer, RenderPass};
 use winit::event::{KeyboardInput, VirtualKeyCode, WindowEvent};
-use crate::model::Model;
+use crate::model::{Model, ModelInstanceGroup};
 use crate::pipeline::BufferSendRaw;
-use crate::render::{InstanceRaw, RenderSystem};
+use crate::render::{FrameRenderContext, InstanceRaw, RenderSystem};
 use crate::systems::camera::FullCamera;
 use crate::window::{App, WindowContext};
 
@@ -23,22 +23,19 @@ impl BufferSendRaw for Ball {
 
 pub(crate) struct BallsSystem {
     balls: Vec<Ball>,
-    balls_instance_buffer: Buffer,
     pub(crate) balls_buffer: Buffer,
-    obj_model: Model,
+    models: ModelInstanceGroup,
 }
 
 impl BallsSystem {
     pub fn new(ctx: &mut WindowContext, renderer: &RenderSystem) -> Self {
-        let obj_model = ctx.load_model("cube.obj", &renderer.texture_bind_group_layout);
-
         let empty_ball = Ball {
             position: [0.0, 0.0, 0.0, 0.0],
             velocity: [0.0, 0.0, 0.0, 0.0],
             radius: [0.0, 0.0, 0.0, 0.0],
         };
 
-        let mut balls: Vec<Ball> = (0..50).into_iter().map(|i| empty_ball).collect();
+        let mut balls: Vec<Ball> = (0..50).map(|i| empty_ball).collect();
 
         balls[0] = Ball {
             position: [5.0, 25.0, 5.0, 1.0],
@@ -48,7 +45,7 @@ impl BallsSystem {
 
         let balls_data = BallsSystem::balls_to_instances(&balls);
 
-        let balls_instance_buffer = ctx.buffer_init(
+        let instance_buffer = ctx.buffer_init(
             "balls instances", &balls_data,
             wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
         );
@@ -58,11 +55,16 @@ impl BallsSystem {
             wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         );
 
+        let models = ModelInstanceGroup {
+            model: ctx.load_model("cube.obj", &renderer.texture_bind_group_layout),
+            instance_count: balls.len(),
+            instance_buffer,
+        };
+
         BallsSystem {
             balls,
-            balls_instance_buffer,
             balls_buffer,
-            obj_model
+            models
         }
     }
 
@@ -119,13 +121,14 @@ impl BallsSystem {
         });
 
         ctx.write_buffer(&self.balls_buffer, &self.balls);
+
+        let balls_data = BallsSystem::balls_to_instances(&self.balls);
+        ctx.write_buffer(&self.models.instance_buffer, &balls_data);
     }
 
-    pub fn render<'app>(&'app mut self, ctx: &WindowContext, render_pass: &mut RenderPass<'app>, renderer: &'app RenderSystem) {
-        let balls_data = BallsSystem::balls_to_instances(&self.balls);
-        ctx.write_buffer(&self.balls_instance_buffer, &balls_data);
-        render_pass.set_vertex_buffer(1, self.balls_instance_buffer.slice(..));
-        self.obj_model.draw_instanced(render_pass, 0..balls_data.len() as _, &renderer.camera.camera_bind_group, &renderer.lights_bind_group);
+    pub fn render<'f>(&'f mut self, frame: &mut FrameRenderContext<'f>) {
+        frame.render_pass.set_pipeline(&frame.renderer.render_pipeline);
+        frame.draw_models(&self.models);
     }
 
     fn balls_to_instances(balls: &[Ball]) -> Vec<InstanceRaw> {

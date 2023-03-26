@@ -3,7 +3,7 @@ use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, WindowEvent};
 use crate::model::{Model, ModelVertex};
 use crate::pipeline::BufferSendRaw;
-use crate::render::RenderSystem;
+use crate::render::{FrameRenderContext, RenderSystem};
 use crate::systems::balls::BallsSystem;
 use crate::window::{App, WindowContext};
 
@@ -109,9 +109,9 @@ impl BoidsSystem {
         }
     }
 
-    pub(crate) fn render<'app>(&'app mut self, renderer: &'app RenderSystem, render_pass: &mut RenderPass<'app>) {
-        render_pass.set_pipeline(&self.boids_render_pipeline);
-        render_pass.set_vertex_buffer(1, self.boids_buffers[1].slice(..));
-        self.boid_model.draw_instanced(render_pass, 0..self.boids_count as _, &renderer.camera.camera_bind_group, &renderer.lights_bind_group);
+    pub(crate) fn render<'f>(&'f mut self, frame: &mut FrameRenderContext<'f>) {
+        frame.render_pass.set_pipeline(&self.boids_render_pipeline);
+        frame.render_pass.set_vertex_buffer(1, self.boids_buffers[1].slice(..));
+        frame.draw_model(&self.boid_model, self.boids_count);
     }
 }

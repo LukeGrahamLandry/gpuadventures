@@ -1,5 +1,5 @@
 use std::time::Instant;
-use wgpu::{Buffer, BufferBindingType, BufferUsages, PresentMode, ShaderStages};
+use wgpu::{CommandEncoder, PresentMode, RenderPass, TextureView};
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
@@ -10,7 +10,7 @@ pub struct WindowContext {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub config: wgpu::SurfaceConfiguration,
-    pub size: winit::dpi::PhysicalSize<u32>,
+    pub size: PhysicalSize<u32>,
     pub window: Window,
     pub timer: FrameTimer,
 }

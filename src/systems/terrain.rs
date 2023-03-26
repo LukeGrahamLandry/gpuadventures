@@ -5,7 +5,7 @@ use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, WindowEvent};
 use crate::model::{Material, Mesh, Model, ModelVertex};
 use crate::pipeline::AsBufferSend;
-use crate::render::{Instance, RenderSystem};
+use crate::render::{FrameRenderContext, Instance, RenderSystem};
 use crate::texture;
 use crate::window::{App, WindowContext};
 
@@ -142,9 +142,10 @@ impl TerrainSystem {
         }
     }
 
-    pub(crate) fn render<'app>(&'app mut self, ctx: &'app WindowContext, render_pass: &mut RenderPass<'app>, renderer: &'app RenderSystem) {
-        render_pass.set_vertex_buffer(1, self.chunk_instance_buffer.slice(..));
-        self.chunk_model.draw(render_pass, &renderer.camera.camera_bind_group, &renderer.lights_bind_group);
+    pub(crate) fn render<'f>(&'f mut self, frame: &mut FrameRenderContext<'f>) {
+        frame.render_pass.set_pipeline(&frame.renderer.render_pipeline);
+        frame.render_pass.set_vertex_buffer(1, self.chunk_instance_buffer.slice(..));
+        frame.draw_model_once(&self.chunk_model);
     }
 
     pub(crate) fn bake_chunk_model(ctx: &WindowContext, chunk: &Chunk) -> Mesh {
