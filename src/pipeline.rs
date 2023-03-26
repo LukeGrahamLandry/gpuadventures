@@ -38,6 +38,21 @@ impl WindowContext {
         })
     }
 
+    pub(crate) fn bind_group(&self, label: &str, layout: &BindGroupLayout, entries: &[BindingResource]) -> BindGroup {
+        let entries: Vec<_> = entries.iter().enumerate().map(|(i, e)| {
+            BindGroupEntry {
+                binding: i as u32,
+                resource: e.clone(),
+            }
+        }).collect();
+
+        self.device.create_bind_group(&BindGroupDescriptor {
+            layout,
+            entries: entries.as_slice(),
+            label: Some(&*concat(label, "Bind Group")),
+        })
+    }
+
     pub(crate) fn bind_group_layout_texture(&self) -> BindGroupLayout {
         self.device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             entries: &[

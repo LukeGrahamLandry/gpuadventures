@@ -1,5 +1,6 @@
 use std::time::Instant;
 use wgpu::{Buffer, BufferBindingType, BufferUsages, PresentMode, ShaderStages};
+use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::{CursorGrabMode, Window, WindowBuilder};
@@ -52,16 +53,15 @@ impl FrameTimer {
 
 // Considered putting an on_exit method but feels more resilient to impl Drop if I ever actually need it.
 pub trait App {
-    fn new(ctx: WindowContext) -> Self;
+    fn new(ctx: &mut WindowContext) -> Self;
     /// Return false to catch the event and prevent further handler (ie. make ESC not quit the window)
-    fn handle_window_event(&mut self, event: &WindowEvent) -> bool;
+    fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool;
     // winit::event::WindowEvent::CursorMoved warns against using it for 3D camera control so now we have two event callbacks
-    fn handle_device_event(&mut self, event: &DeviceEvent);
+    fn handle_device_event(&mut self, ctx: &mut WindowContext, event: &DeviceEvent);
     /// Just called before render. But there's a semantic separation and I think it's nice to put it in the same impl block.
-    fn update(&mut self);
-    fn render(&mut self) -> Result<(), wgpu::SurfaceError>;
-    fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>);
-    fn ctx(&mut self) -> &mut WindowContext;
+    fn update(&mut self, ctx: &mut WindowContext);
+    fn render(&mut self, ctx: &mut WindowContext) -> Result<(), wgpu::SurfaceError>;
+    fn resize(&mut self, ctx: &mut WindowContext, new_size: winit::dpi::PhysicalSize<u32>);
 }
 
 impl WindowContext {
@@ -131,18 +131,18 @@ impl WindowContext {
     }
 
     pub async fn run<A, F>(constructor: F)
-        where A: App + 'static, F: FnOnce(WindowContext) -> A
+        where A: App + 'static, F: FnOnce(&mut WindowContext) -> A
     {
-        let (ctx, event_loop) = WindowContext::new().await;
-        let mut app = constructor(ctx);
+        let (mut ctx, event_loop) = WindowContext::new().await;
+        let mut app = constructor(&mut ctx);
         let mut vsync_on = true;
-        println!("start; present_mode={:?}", app.ctx().config.present_mode);
+        println!("start; present_mode={:?}", ctx.config.present_mode);
         event_loop.run(move |event, _, control_flow| match event {
-            Event::DeviceEvent { ref event, .. } => { app.handle_device_event(event); }
+            Event::DeviceEvent { ref event, .. } => { app.handle_device_event(&mut ctx, event); }
             Event::WindowEvent {
                 ref event,
                 window_id,
-            } if window_id == app.ctx().window.id() => if !app.handle_window_event(event) {
+            } if window_id == ctx.window.id() => if !app.handle_window_event(&mut ctx, event) {
                 match event {
                     WindowEvent::CloseRequested
                     | WindowEvent::KeyboardInput {
@@ -155,10 +155,10 @@ impl WindowContext {
                         ..
                     } => *control_flow = ControlFlow::Exit,
                     WindowEvent::Resized(physical_size) => {
-                        app.resize(*physical_size)
+                        app.resize(&mut ctx, *physical_size)
                     }
                     WindowEvent::ScaleFactorChanged { new_inner_size, .. } => {
-                        app.resize(**new_inner_size)
+                        app.resize(&mut ctx, **new_inner_size)
                     }
                     WindowEvent::KeyboardInput {
                         input:
@@ -170,40 +170,40 @@ impl WindowContext {
                         ..
                     } => {
                         vsync_on = !vsync_on;
-                        app.ctx().config.present_mode = if vsync_on { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
-                        let size = { app.ctx().size };
-                        app.ctx().resize(size);
-                        app.ctx().timer.reset();
-                        println!("set present_mode={:?}", app.ctx().config.present_mode);
+                        ctx.config.present_mode = if vsync_on { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+                        let size = { ctx.size };
+                        ctx.resize(&size);
+                        ctx.timer.reset();
+                        println!("set present_mode={:?}", ctx.config.present_mode);
                     }
                     _ => {}
                 }
             },
-            Event::RedrawRequested(window_id) if window_id == app.ctx().window.id() => {
-                app.update();
-                match app.render() {
+            Event::RedrawRequested(window_id) if window_id == ctx.window.id() => {
+                app.update(&mut ctx);
+                match app.render(&mut ctx) {
                     Ok(_) => {}
                     Err(wgpu::SurfaceError::Lost) => {
                         let size = {
-                            app.ctx().size
+                            ctx.size
                         };
-                        app.resize(size);
+                        app.resize(&mut ctx, size);
                     },
                     Err(wgpu::SurfaceError::OutOfMemory) => *control_flow = ControlFlow::Exit,
                     Err(e) => eprintln!("{:?}", e),
                 }
-                app.ctx().timer.update();
+                ctx.timer.update();
             }
             Event::MainEventsCleared => {
-                app.ctx().window.request_redraw();
+                ctx.window.request_redraw();
             }
             _ => {}
         });
     }
 
-    pub fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) -> bool {
+    pub fn resize(&mut self, new_size: &PhysicalSize<u32>) -> bool {
         if new_size.width > 0 && new_size.height > 0 {
-            self.size = new_size;
+            self.size = *new_size;
             self.config.width = new_size.width;
             self.config.height = new_size.height;
             self.surface.configure(&self.device, &self.config);

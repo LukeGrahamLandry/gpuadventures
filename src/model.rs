@@ -142,20 +142,10 @@ impl WindowContext {
     }
 
     pub(crate) fn bind_group_texture(&self, layout: &BindGroupLayout, texture: &Texture) -> BindGroup {
-        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&texture.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&texture.sampler),
-                },
-            ],
-            label: Some("texture"),
-        })
+        self.bind_group("texture", layout, &[
+            wgpu::BindingResource::TextureView(&texture.view),
+            wgpu::BindingResource::Sampler(&texture.sampler)
+        ])
     }
 }
 

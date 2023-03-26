@@ -4,11 +4,11 @@ use crate::window::{App, WindowContext};
 mod state;
 mod texture;
 mod window;
-mod camera;
 mod model;
 mod resources;
 mod pipeline;
-mod terrain;
+mod systems;
+mod render;
 
 fn main() {
     env_logger::init();

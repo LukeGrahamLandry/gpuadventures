@@ -1,7 +1,13 @@
-use nalgebra::Vector2;
+use nalgebra::{Matrix4, Vector2, Vector4};
 use noise::{NoiseFn, Perlin, Simplex};
+use wgpu::{BindGroup, Buffer, RenderPass, SurfaceError};
+use winit::dpi::PhysicalSize;
+use winit::event::{DeviceEvent, WindowEvent};
 use crate::model::{Material, Mesh, Model, ModelVertex};
-use crate::window::WindowContext;
+use crate::pipeline::AsBufferSend;
+use crate::render::{Instance, RenderSystem};
+use crate::texture;
+use crate::window::{App, WindowContext};
 
 pub(crate) struct Chunk {
     pub(crate) pos: Vector2<i32>,
@@ -56,7 +62,6 @@ impl ChunkPoints {
                 let h = self.height_at(world_pos);
 
                 let pos = [world_pos.x as f32, h, world_pos.y as f32, 1.0];
-                println!("{:?}", pos);
 
                 let u = (x as f32) / (self.width as f32);
                 let v = (z as f32) / (self.width as f32);
@@ -97,14 +102,58 @@ impl Chunk {
     }
 }
 
-impl WindowContext {
-    pub(crate) fn bake_chunk_model(&self, chunk: &Chunk) -> Mesh {
+pub(crate) struct TerrainSystem {
+    chunk_model: Model,
+    chunk_instance_buffer: Buffer,
+    chunk: Chunk,
+}
+
+impl TerrainSystem {
+    pub(crate) fn new(ctx: &mut WindowContext, renderer: &RenderSystem) -> Self {
+        let chunk = Chunk::new(Vector2::new(100, 0));
+        let chunk_mesh = TerrainSystem::bake_chunk_model(ctx, &chunk);
+
+        let chunk_texture = texture::Texture::from_file(&ctx.device, &ctx.queue, "happy_little_tree.png");
+        let chunk_bind_group = ctx.bind_group_texture(&renderer.texture_bind_group_layout, &chunk_texture);
+
+        let chunk_model = Model {
+            meshes: vec![chunk_mesh],
+            materials: vec![
+                Material {
+                    name: "chunk".to_string(),
+                    diffuse_texture: chunk_texture,
+                    bind_group: chunk_bind_group,
+                }
+            ],
+        };
+
+        let chunk_instance_buffer = ctx.buffer_init(
+            "Chunk Instance", &Instance {
+                position: Vector4::new(0.0, 0.0, 0.0, 0.0),
+                rotation: Matrix4::identity(),
+            }.as_raw(),
+            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
+        );
+
+        TerrainSystem {
+            chunk,
+            chunk_model,
+            chunk_instance_buffer
+        }
+    }
+
+    pub(crate) fn render<'app>(&'app mut self, ctx: &'app WindowContext, render_pass: &mut RenderPass<'app>, renderer: &'app RenderSystem) {
+        render_pass.set_vertex_buffer(1, self.chunk_instance_buffer.slice(..));
+        self.chunk_model.draw(render_pass, &renderer.camera.camera_bind_group, &renderer.lights_bind_group);
+    }
+
+    pub(crate) fn bake_chunk_model(ctx: &WindowContext, chunk: &Chunk) -> Mesh {
         let (vertices, indices) = chunk.points.generate_mesh_data();
 
-        let vertex_buffer = self.buffer_init(
+        let vertex_buffer = ctx.buffer_init(
             "chunk", &vertices, wgpu::BufferUsages::VERTEX
         );
-        let index_buffer = self.buffer_init(
+        let index_buffer = ctx.buffer_init(
             "chunk", &indices, wgpu::BufferUsages::INDEX
         );
 

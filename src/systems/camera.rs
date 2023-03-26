@@ -1,11 +1,11 @@
 use std::ops::Mul;
 use nalgebra::{Matrix4, Perspective3, Point3, Scale3, Transform3, UnitQuaternion, Vector3};
-use wgpu::VertexAttribute;
+use wgpu::{SurfaceError, VertexAttribute};
 use winit::event::{ElementState, KeyboardInput, VirtualKeyCode, WindowEvent};
 use crate::pipeline::{AsBufferSend, BufferSendRaw};
-use crate::window::WindowContext;
+use crate::window::{App, WindowContext};
 
-pub(crate) struct RawCamera {
+pub struct RawCamera {
     view_proj: [[f32; 4]; 4],
     view_pos: [f32; 4]
 }
@@ -16,25 +16,51 @@ impl BufferSendRaw for RawCamera {
 
 
 pub struct FullCamera {
-    pub(crate) camera: Camera,
-    pub(crate) projection: Projection,
-    pub(crate) camera_controller: CameraController,
-    pub(crate) mouse_pressed: bool,
-    pub(crate) last_update: Instant
+    pub camera: Camera,
+    pub projection: Projection,
+    pub camera_controller: CameraController,
+    pub mouse_pressed: bool,
+    pub last_update: Instant,
+    camera_buffer: wgpu::Buffer,
+    pub(crate) camera_bind_group: wgpu::BindGroup,
+    pub camera_bind_group_layout: wgpu::BindGroupLayout,
 }
 
 impl FullCamera {
-    pub(crate) fn new(ctx: &WindowContext) -> FullCamera {
+    pub fn new(ctx: &mut WindowContext) -> FullCamera {
+        let camera_bind_group_layout = ctx.bind_group_layout_buffer("camera", &[
+            (wgpu::ShaderStages::VERTEX_FRAGMENT, wgpu::BufferBindingType::Uniform)
+        ]);
+
+        let camera = Camera::new(Point3::new(0.0, 5.0, 10.0), -90.0_f32.to_radians(), -20.0_f32.to_radians());
+        let projection= Projection::new(ctx.config.width, ctx.config.height, 45.0_f32.to_radians(), 0.1, 100.0);
+        let initial_buffer_data = RawCamera {
+            view_pos: camera.position.to_homogeneous().into(),
+            view_proj: (projection.calc_matrix() * camera.calc_matrix()).into()
+        };
+
+        let camera_buffer = ctx.buffer_init(
+            "Camera", &initial_buffer_data,
+            wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST
+        );
+
+        let camera_bind_group = ctx.bind_group("camera", &camera_bind_group_layout, &[
+            camera_buffer.as_entire_binding()
+        ]);
+
         FullCamera {
-            camera: Camera::new(Point3::new(0.0, 5.0, 10.0), -90.0_f32.to_radians(), -20.0_f32.to_radians()),
-            projection: Projection::new(ctx.config.width, ctx.config.height, 45.0_f32.to_radians(), 0.1, 100.0),
+            camera,
+            projection,
             camera_controller: CameraController::new(15.0, 0.4),
             mouse_pressed: false,
-            last_update: Instant::now()
+            last_update: Instant::now(),
+            camera_buffer,
+            camera_bind_group,
+            camera_bind_group_layout
         }
     }
 
-    pub(crate) fn handle_window_event(&mut self, event: &WindowEvent) {
+    pub fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool {
         match event {
             WindowEvent::KeyboardInput {
                 input:
@@ -59,9 +85,10 @@ impl FullCamera {
             }
             _ => {},
         };
+        false
     }
 
-    pub(crate) fn handle_device_event(&mut self, event: &DeviceEvent) {
+    pub fn handle_device_event(&mut self, ctx: &mut WindowContext, event: &DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event {
             // if self.mouse_pressed {
                 self.camera_controller.process_mouse(delta.0, delta.1)
@@ -69,12 +96,13 @@ impl FullCamera {
         }
     }
 
-    pub(crate) fn update(&mut self) {
+    pub fn update(&mut self, ctx: &mut WindowContext) {
         self.camera_controller.update_camera(&mut self.camera, &mut self.projection, Instant::now() - self.last_update);
         self.last_update = Instant::now();
+        ctx.write_buffer(&self.camera_buffer, &self.as_raw());
     }
 
-    pub(crate) fn resize(&mut self, new_size: PhysicalSize<u32>) {
+    pub fn resize(&mut self, ctx: &mut WindowContext, new_size: &PhysicalSize<u32>) {
         self.projection.resize(new_size.width, new_size.height);
     }
 }
@@ -113,6 +141,7 @@ pub struct Camera {
     pitch: f32,
 }
 
+
 impl Camera {
     pub fn new(position: Point3<f32>, yaw: f32, pitch: f32) -> Self {
         Self {
@@ -130,7 +159,7 @@ impl Camera {
         )
     }
 
-    pub(crate) fn facing(&self) -> Vector3<f32> {
+    pub fn facing(&self) -> Vector3<f32> {
         let (sin_pitch, cos_pitch) = self.pitch.sin_cos();
         let (sin_yaw, cos_yaw) = self.yaw.sin_cos();
         Vector3::new(cos_pitch * cos_yaw, sin_pitch, cos_pitch * sin_yaw)
@@ -142,7 +171,7 @@ pub struct Projection {
     fovy: f32,
     znear: f32,
     zfar: f32,
-    pub(crate) scale: f32
+    pub scale: f32
 }
 
 impl Projection {
