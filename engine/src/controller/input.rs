@@ -5,7 +5,7 @@ use crate::pipeline::AsBufferSend;
 use crate::window::WindowContext;
 
 impl dyn CameraController {
-    pub fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool {
+    pub fn handle_window_event(&mut self, event: &WindowEvent) -> bool {
         match event {
             WindowEvent::KeyboardInput {
                 input:
@@ -33,7 +33,7 @@ impl dyn CameraController {
         false
     }
 
-    pub fn handle_device_event(&mut self, ctx: &mut WindowContext, event: &DeviceEvent) {
+    pub fn handle_device_event(&mut self, event: &DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event {
             self.process_mouse(delta.0, delta.1);
         }

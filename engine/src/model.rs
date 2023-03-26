@@ -1,10 +1,10 @@
 use std::io::{BufReader, Cursor};
 use std::ops::Range;
-use wgpu::{BindGroup, BindGroupLayout, Buffer, RenderPass, VertexAttribute};
+use wgpu::{BindGroup, BindGroupLayout, Buffer, VertexAttribute};
 
-use crate::resources::load_string;
 use crate::pipeline::BufferSendRaw;
 use crate::render::FrameRenderContext;
+use crate::resources::load_string;
 use crate::texture;
 use crate::texture::Texture;
 use crate::window::WindowContext;
@@ -74,8 +74,8 @@ impl<'frame> FrameRenderContext<'frame> {
 }
 
 impl WindowContext {
-    pub fn load_model(&mut self, obj_file_name: &str, layout: &BindGroupLayout) -> Model {
-        let obj_text = load_string(obj_file_name);
+    pub fn load_model(&mut self, obj_file_name: &str, dir: &str, layout: &BindGroupLayout) -> Model {
+        let obj_text = load_string(obj_file_name, dir);
         let obj_cursor = Cursor::new(obj_text);
         let mut obj_reader = BufReader::new(obj_cursor);
 
@@ -87,14 +87,14 @@ impl WindowContext {
                 ..Default::default()
             },
             |p| {
-                let mat_text = load_string(p.file_name().unwrap().to_os_string().into_string().unwrap().as_str());
+                let mat_text = load_string(p.file_name().unwrap().to_os_string().into_string().unwrap().as_str(), dir);
                 tobj::load_mtl_buf(&mut BufReader::new(Cursor::new(mat_text)))
             },
         ).unwrap();
 
         let mut materials = Vec::new();
         for m in obj_materials.unwrap() {
-            let diffuse_texture = texture::Texture::from_file(&self.device, &self.queue, &m.diffuse_texture);
+            let diffuse_texture = texture::Texture::from_file(&self.device, &self.queue, &m.diffuse_texture, dir);
 
             // this puts the actual data we care about in the right shape to give the shader
             let bind_group = self.bind_group_texture(layout, &diffuse_texture);
@@ -147,7 +147,7 @@ impl WindowContext {
         Model { meshes, materials }
     }
 
-    pub(crate) fn bind_group_texture(&self, layout: &BindGroupLayout, texture: &Texture) -> BindGroup {
+    pub fn bind_group_texture(&self, layout: &BindGroupLayout, texture: &Texture) -> BindGroup {
         self.bind_group("texture", layout, &[
             wgpu::BindingResource::TextureView(&texture.view),
             wgpu::BindingResource::Sampler(&texture.sampler)

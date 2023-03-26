@@ -1,10 +1,10 @@
 use std::time::Instant;
-use wgpu::{CommandBuffer, CommandEncoder, PresentMode, RenderPass, TextureView};
+
+use wgpu::PresentMode;
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::{CursorGrabMode, Window, WindowBuilder};
-use crate::render::FrameRenderContext;
 
 pub struct WindowContext {
     pub surface: wgpu::Surface,
@@ -17,9 +17,9 @@ pub struct WindowContext {
 }
 
 pub struct FrameTimer {
-    pub(crate) frame_count: i32,
-    pub(crate) micro_seconds: u128,
-    pub(crate) last: Instant,
+    pub frame_count: i32,
+    pub micro_seconds: u128,
+    pub last: Instant,
 }
 
 impl FrameTimer {
@@ -42,7 +42,7 @@ impl FrameTimer {
         }
     }
 
-    pub(crate) fn reset(&mut self) {
+    pub fn reset(&mut self) {
         let seconds = self.micro_seconds as f64 / 1000000.0;
         let frame_time_ms = (self.micro_seconds as f64 / self.frame_count as f64).round() / 1000.0;
         let fps = self.frame_count as f64 / seconds;

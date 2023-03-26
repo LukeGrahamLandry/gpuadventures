@@ -1,13 +1,12 @@
 use nalgebra::{Matrix4, Vector2, Vector4};
-use noise::{NoiseFn, Perlin, Simplex};
-use wgpu::{BindGroup, Buffer, RenderPass, SurfaceError};
-use winit::dpi::PhysicalSize;
-use winit::event::{DeviceEvent, WindowEvent};
-use crate::model::{Material, Mesh, Model, ModelVertex};
-use crate::pipeline::AsBufferSend;
-use crate::render::{FrameRenderContext, Instance, RenderSystem};
-use crate::texture;
-use crate::window::{App, WindowContext};
+use noise::{NoiseFn, Perlin};
+use wgpu::Buffer;
+
+use engine::model::{Material, Mesh, Model, ModelVertex};
+use engine::pipeline::AsBufferSend;
+use engine::render::{FrameRenderContext, Instance, RenderSystem};
+use engine::texture;
+use engine::window::{WindowContext};
 
 pub(crate) struct Chunk {
     pub(crate) pos: Vector2<i32>,
@@ -40,7 +39,7 @@ impl ChunkPoints {
     }
 
     pub(crate) fn height_at(&self, world_pos: Vector2<i32>) -> f32 {
-        let local_pos = (world_pos - self.world_corner);
+        let local_pos = world_pos - self.world_corner;
         let (x, z) = (local_pos.x, local_pos.y);
         if x < 0 || x >= self.width as i32 || z < 0 || z >= self.width as i32 {
             panic!("{:?} not in chunk starting at {:?} with width={}", world_pos, self.world_corner, self.width);
@@ -113,7 +112,7 @@ impl TerrainSystem {
         let chunk = Chunk::new(Vector2::new(100, 0));
         let chunk_mesh = TerrainSystem::bake_chunk_model(ctx, &chunk);
 
-        let chunk_texture = texture::Texture::from_file(&ctx.device, &ctx.queue, "happy_little_tree.png");
+        let chunk_texture = texture::Texture::from_file(&ctx.device, &ctx.queue, "happy_little_tree.png", env!("OUT_DIR"));
         let chunk_bind_group = ctx.bind_group_texture(&renderer.texture_bind_group_layout, &chunk_texture);
 
         let chunk_model = Model {

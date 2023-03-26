@@ -1,11 +1,11 @@
-use wgpu::{BindGroup, BindGroupLayout, Buffer, CommandBuffer, ComputePipeline, RenderPass, RenderPipeline, SurfaceError};
-use winit::dpi::PhysicalSize;
-use winit::event::{DeviceEvent, WindowEvent};
-use crate::model::{Model, ModelVertex};
-use crate::pipeline::BufferSendRaw;
-use crate::render::{FrameRenderContext, RenderSystem};
+use wgpu::{BindGroup, Buffer, CommandBuffer, ComputePipeline, RenderPipeline};
+
+use engine::model::{Model, ModelVertex};
+use engine::pipeline::BufferSendRaw;
+use engine::render::{FrameRenderContext, RenderSystem};
+use engine::window::WindowContext;
+
 use crate::systems::balls::BallsSystem;
-use crate::window::{App, WindowContext};
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -20,7 +20,6 @@ impl BufferSendRaw for Boid {
 
 pub(crate) struct BoidsSystem {
     boid_model: Model,
-    boids_bind_group_layout: BindGroupLayout,
     boids_buffers: [Buffer; 3],
     boids_render_pipeline: RenderPipeline,
     boids_bind_group: BindGroup,
@@ -30,7 +29,7 @@ pub(crate) struct BoidsSystem {
 
 impl BoidsSystem {
     pub(crate) fn new(ctx: &mut WindowContext, renderer: &RenderSystem, balls: &BallsSystem) -> Self {
-        let boid_model = ctx.load_model("teapot.obj", &renderer.texture_bind_group_layout);
+        let boid_model = ctx.load_model("teapot.obj", env!("OUT_DIR"), &renderer.texture_bind_group_layout);
 
         let boids_bind_group_layout = ctx.bind_group_layout_buffer("boids", &[
             (wgpu::ShaderStages::COMPUTE, wgpu::BufferBindingType::Storage { read_only: true }),
@@ -81,7 +80,6 @@ impl BoidsSystem {
 
         BoidsSystem {
             boid_model,
-            boids_bind_group_layout,
             boids_buffers,
             boids_render_pipeline,
             boids_bind_group,
@@ -102,7 +100,7 @@ impl BoidsSystem {
             compute_pass.set_pipeline(&self.boids_compute_pipeline);
             compute_pass.set_bind_group(0, &self.boids_bind_group, &[]);
             assert_eq!(self.boids_count % 64, 0);
-            compute_pass.dispatch_workgroups((self.boids_count as u32 / 64), 1, 1);
+            compute_pass.dispatch_workgroups(self.boids_count as u32 / 64, 1, 1);
         }
 
         // shader always reads from 0 and writes to 1. copy 1 to 0 to prep for a new frame.

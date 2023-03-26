@@ -5,6 +5,7 @@ pub mod camera;
 pub mod spectator;
 pub mod input;
 
+/// A CameraPerspective synced to the GPU to be used by a RenderSystem.
 pub struct CameraHandle {
     pub camera: CameraPerspective,
     pub camera_buffer: wgpu::Buffer,
@@ -36,7 +37,7 @@ pub struct CameraPerspective {
     pub scale: f32
 }
 
-/// Raw form of a CameraPerspective to be sent to the gpu.
+/// Raw form of a CameraPerspective to be sent to the GPU.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct RawCamera {

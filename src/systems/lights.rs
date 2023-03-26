@@ -1,9 +1,10 @@
 use nalgebra::{Point4, Unit, UnitQuaternion, Vector3};
-use wgpu::{RenderPass, RenderPipeline};
-use crate::model::{Model, ModelInstanceGroup, ModelVertex};
-use crate::pipeline::BufferSendRaw;
-use crate::render::{FrameRenderContext, PointLight, RenderSystem};
-use crate::window::WindowContext;
+use wgpu::RenderPipeline;
+
+use engine::model::{Model, ModelVertex};
+use engine::pipeline::BufferSendRaw;
+use engine::render::{FrameRenderContext, PointLight, RenderSystem};
+use engine::window::WindowContext;
 
 pub(crate) struct LightsSystem {
     obj_model: Model,
@@ -12,7 +13,7 @@ pub(crate) struct LightsSystem {
 
 impl LightsSystem {
     pub(crate) fn new(ctx: &mut WindowContext, renderer: &RenderSystem) -> Self {
-        let obj_model = ctx.load_model("cube.obj", &renderer.texture_bind_group_layout);
+        let obj_model = ctx.load_model("cube.obj", env!("OUT_DIR"), &renderer.texture_bind_group_layout);
 
         let light_render_pipeline = ctx.render_pipeline(
             "light",

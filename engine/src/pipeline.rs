@@ -5,11 +5,11 @@ use wgpu::util::DeviceExt;
 use std::mem;
 
 impl WindowContext {
-    pub(crate) fn write_buffer<T>(&self, buffer: &Buffer, data: &T) where T: BufferSendRaw {
+    pub fn write_buffer<T>(&self, buffer: &Buffer, data: &T) where T: BufferSendRaw {
         self.queue.write_buffer(buffer, 0, data.as_buffer_bytes());
     }
 
-    pub(crate) fn buffer_init<R>(&self, label: &str, data: &R, usage: BufferUsages) -> Buffer where R: BufferSendRaw {
+    pub fn buffer_init<R>(&self, label: &str, data: &R, usage: BufferUsages) -> Buffer where R: BufferSendRaw {
         self.device.create_buffer_init(
             &util::BufferInitDescriptor {
                 label: Some(&*concat(label, "Buffer")),
@@ -19,7 +19,7 @@ impl WindowContext {
         )
     }
 
-    pub(crate) fn bind_group_layout_buffer(&self, label: &str, entries: &[(ShaderStages, BufferBindingType)]) -> BindGroupLayout {
+    pub fn bind_group_layout_buffer(&self, label: &str, entries: &[(ShaderStages, BufferBindingType)]) -> BindGroupLayout {
         let entries: Vec<_> = entries.iter().enumerate().map(|(i, (visibility, ty))| {
             BindGroupLayoutEntry {
                 binding: i as u32,
@@ -39,7 +39,7 @@ impl WindowContext {
         })
     }
 
-    pub(crate) fn bind_group(&self, label: &str, layout: &BindGroupLayout, entries: &[BindingResource]) -> BindGroup {
+    pub fn bind_group(&self, label: &str, layout: &BindGroupLayout, entries: &[BindingResource]) -> BindGroup {
         let entries: Vec<_> = entries.iter().enumerate().map(|(i, e)| {
             BindGroupEntry {
                 binding: i as u32,
@@ -54,7 +54,7 @@ impl WindowContext {
         })
     }
 
-    pub(crate) fn bind_group_layout_texture(&self) -> BindGroupLayout {
+    pub fn bind_group_layout_texture(&self) -> BindGroupLayout {
         self.device.create_bind_group_layout(&BindGroupLayoutDescriptor {
             entries: &[
                 BindGroupLayoutEntry {
@@ -79,7 +79,7 @@ impl WindowContext {
     }
 
     // This could go right in create_render_pipeline but maybe its good to let you reuse layouts.
-    pub(crate) fn pipeline_layout(&self, bind_group_layouts: &[&BindGroupLayout]) -> PipelineLayout{
+    pub fn pipeline_layout(&self, bind_group_layouts: &[&BindGroupLayout]) -> PipelineLayout{
         self.device.create_pipeline_layout(
             &PipelineLayoutDescriptor {
                 label: None,
@@ -89,7 +89,7 @@ impl WindowContext {
         )
     }
 
-    pub(crate) fn compute_pipeline(&self, label: &str, layout: &PipelineLayout, shader: &str) -> ComputePipeline {
+    pub fn compute_pipeline(&self, label: &str, layout: &PipelineLayout, shader: &str) -> ComputePipeline {
         let shader = self.device.create_shader_module(ShaderModuleDescriptor {
             label: Some(&*concat(label, "Compute Shader")),
             source: ShaderSource::Wgsl(shader.into()),
@@ -102,7 +102,7 @@ impl WindowContext {
         })
     }
 
-    pub(crate) fn render_pipeline(&self, label: &str, layout: &PipelineLayout, vertex_layouts: &[VertexBufferLayout], shader: &str) -> RenderPipeline {
+    pub fn render_pipeline(&self, label: &str, layout: &PipelineLayout, vertex_layouts: &[VertexBufferLayout], shader: &str) -> RenderPipeline {
         let shader = self.device.create_shader_module(ShaderModuleDescriptor {
             label: Some(&*concat(label, "Render Shader")),
             source: ShaderSource::Wgsl(shader.into()),
@@ -149,13 +149,13 @@ impl WindowContext {
         })
     }
 
-    pub(crate) fn command_encoder(&self, label: &str) -> CommandEncoder {
+    pub fn command_encoder(&self, label: &str) -> CommandEncoder {
         self.device.create_command_encoder(&CommandEncoderDescriptor {
             label: Some(&*concat(label, "Command Encoder")),
         })
     }
 
-    pub(crate) fn render_pass<'f>(&self, encoder: &'f mut CommandEncoder, screen_texture: &'f TextureView, depth_texture: &'f TextureView) -> RenderPass<'f> {
+    pub fn render_pass<'f>(&self, encoder: &'f mut CommandEncoder, screen_texture: &'f TextureView, depth_texture: &'f TextureView) -> RenderPass<'f> {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Render Pass"),
             color_attachments: &[

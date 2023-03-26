@@ -1,11 +1,9 @@
-use nalgebra::{Unit, UnitQuaternion, Vector3, Vector4};
-use wgpu::{RenderPass, SurfaceError};
-use winit::dpi::PhysicalSize;
-use winit::event::{DeviceEvent, WindowEvent};
-use crate::model::{Model, ModelInstanceGroup};
-use crate::pipeline::AsBufferSend;
-use crate::render::{FrameRenderContext, Instance, RenderSystem};
-use crate::window::{App, WindowContext};
+use nalgebra::{Unit, UnitQuaternion, Vector3};
+
+use engine::model::ModelInstanceGroup;
+use engine::pipeline::AsBufferSend;
+use engine::render::{FrameRenderContext, Instance, RenderSystem};
+use engine::window::WindowContext;
 
 pub(crate) struct CubesSystem {
     instances: Vec<Instance>,
@@ -46,7 +44,7 @@ impl CubesSystem {
         );
 
         let models = ModelInstanceGroup {
-            model: ctx.load_model("cube.obj", &renderer.texture_bind_group_layout),
+            model: ctx.load_model("cube.obj", env!("OUT_DIR"), &renderer.texture_bind_group_layout),
             instance_count: instances.len(),
             instance_buffer,
         };

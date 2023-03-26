@@ -413,6 +413,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7fcaabb2fef8c910e7f4c7ce9f67a1283a1715879a7c230ca9d6d1ae31f16d91"
 
 [[package]]
+name = "engine"
+version = "0.1.0"
+dependencies = [
+ "env_logger",
+ "fs_extra",
+ "glob",
+ "image",
+ "nalgebra",
+ "noise",
+ "pollster",
+ "tobj",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "env_logger"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -461,10 +477,6 @@ dependencies = [
  "smallvec",
  "zune-inflate",
 ]
-
-[[package]]
-name = "fileformats"
-version = "0.1.0"
 
 [[package]]
 name = "flate2"
@@ -645,8 +657,8 @@ dependencies = [
 name = "gpuadventures"
 version = "0.1.0"
 dependencies = [
+ "engine",
  "env_logger",
- "fileformats",
  "fs_extra",
  "glob",
  "image",

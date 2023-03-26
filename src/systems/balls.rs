@@ -1,11 +1,12 @@
 use nalgebra::{Matrix4, Point4, Vector3, Vector4};
-use wgpu::{Buffer, RenderPass};
+use wgpu::Buffer;
 use winit::event::{KeyboardInput, VirtualKeyCode, WindowEvent};
-use crate::controller::CameraPerspective;
-use crate::model::{Model, ModelInstanceGroup};
-use crate::pipeline::BufferSendRaw;
-use crate::render::{FrameRenderContext, Instance, InstanceRaw, RenderSystem};
-use crate::window::{App, WindowContext};
+
+use engine::controller::CameraPerspective;
+use engine::model::ModelInstanceGroup;
+use engine::pipeline::BufferSendRaw;
+use engine::render::{FrameRenderContext, InstanceRaw, RenderSystem};
+use engine::window::WindowContext;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -38,7 +39,7 @@ impl BallsSystem {
             _extra: [0, 0]
         };
 
-        let mut balls: Vec<Ball> = (0..50).map(|i| empty_ball).collect();
+        let balls: Vec<Ball> = (0..50).map(|_| empty_ball).collect();
 
         let balls_data = BallsSystem::balls_to_instances(&balls);
 
@@ -53,7 +54,7 @@ impl BallsSystem {
         );
 
         let models = ModelInstanceGroup {
-            model: ctx.load_model("cube.obj", &renderer.texture_bind_group_layout),
+            model: ctx.load_model("cube.obj", env!("OUT_DIR"), &renderer.texture_bind_group_layout),
             instance_count: balls.len(),
             instance_buffer,
         };
@@ -65,7 +66,7 @@ impl BallsSystem {
         }
     }
 
-    pub fn handle_window_event(&mut self, ctx: &mut WindowContext, camera: &CameraPerspective, event: &WindowEvent) -> bool {
+    pub fn handle_window_event(&mut self, _ctx: &mut WindowContext, camera: &CameraPerspective, event: &WindowEvent) -> bool {
         let my_pos = camera.position().to_homogeneous();
         let facing = camera.facing().normalize();
 
@@ -105,8 +106,8 @@ impl BallsSystem {
             let mut pos = Point4::from(ball.position);
             let mut velocity = Vector4::from(ball.velocity);
 
-            let gravity = -0.01;
-            // velocity.y += gravity;
+            let gravity = -0.001;
+            velocity.y += gravity;
             pos += velocity;
 
             if pos.y < -50.0 {
