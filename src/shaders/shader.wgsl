@@ -20,11 +20,10 @@ struct VertexInput {
 };
 
 struct InstanceInput {
-    @location(5) translate: vec4<f32>,
-    @location(6) model_matrix_0: vec4<f32>,
-    @location(7) model_matrix_1: vec4<f32>,
-    @location(8) model_matrix_2: vec4<f32>,
-    @location(9) model_matrix_3: vec4<f32>,
+    @location(5) model_matrix_0: vec4<f32>,
+    @location(6) model_matrix_1: vec4<f32>,
+    @location(7) model_matrix_2: vec4<f32>,
+    @location(8) model_matrix_3: vec4<f32>,
 };
 
 struct VertexOutput {
@@ -50,7 +49,7 @@ fn vs_main(
     var out: VertexOutput;
     out.tex_coords = model.tex_coords;
     out.world_normal = model_matrix * model.normal_vec;
-    var world_position: vec4<f32> = instance.translate + (model_matrix * vec4<f32>(model.world_position.xyz, 1.0));
+    var world_position: vec4<f32> = model_matrix * vec4<f32>(model.world_position.xyz, 1.0);
     out.world_position = world_position;
     out.clip_position = camera.view_proj * world_position;
     return out;

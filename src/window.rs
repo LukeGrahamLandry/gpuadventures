@@ -1,9 +1,10 @@
 use std::time::Instant;
-use wgpu::{CommandEncoder, PresentMode, RenderPass, TextureView};
+use wgpu::{CommandBuffer, CommandEncoder, PresentMode, RenderPass, TextureView};
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, ElementState, Event, KeyboardInput, VirtualKeyCode, WindowEvent};
 use winit::event_loop::{ControlFlow, EventLoop};
 use winit::window::{CursorGrabMode, Window, WindowBuilder};
+use crate::render::FrameRenderContext;
 
 pub struct WindowContext {
     pub surface: wgpu::Surface,
@@ -61,7 +62,7 @@ pub trait App {
     /// Just called before render. But there's a semantic separation and I think it's nice to put it in the same impl block.
     fn update(&mut self, ctx: &mut WindowContext);
     fn render(&mut self, ctx: &mut WindowContext) -> Result<(), wgpu::SurfaceError>;
-    fn resize(&mut self, ctx: &mut WindowContext, new_size: winit::dpi::PhysicalSize<u32>);
+    fn resize(&mut self, ctx: &mut WindowContext, new_size: PhysicalSize<u32>);
 }
 
 impl WindowContext {

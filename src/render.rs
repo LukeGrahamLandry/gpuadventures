@@ -2,9 +2,9 @@ use nalgebra::{Matrix4, Point4, Unit, UnitQuaternion, Vector3, Vector4};
 use wgpu::{BindGroup, BindGroupLayout, Buffer, PipelineLayout, RenderPass, RenderPipeline};
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, WindowEvent};
+use crate::controller::CameraHandle;
 use crate::model::ModelVertex;
 use crate::pipeline::{AsBufferSend, BufferSendRaw};
-use crate::systems::camera::FullCamera;
 use crate::texture;
 use crate::texture::Texture;
 use crate::window::WindowContext;
@@ -17,20 +17,19 @@ pub struct Instance {
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct InstanceRaw {
-    pub translate: [f32; 4],
-    pub rotate: [[f32; 4]; 4],
+    pub transform: [[f32; 4]; 4],
 }
 
 impl BufferSendRaw for InstanceRaw {
-    const ATTRIBS: &'static [wgpu::VertexAttribute] =
-        &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4, 9 => Float32x4];
+    const ATTRIBS: Option<&'static [wgpu::VertexAttribute]> = Some(
+        &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4]);
 }
 
 impl AsBufferSend<InstanceRaw> for Instance {
     fn as_raw(&self) -> InstanceRaw {
+        let transform = Matrix4::new_translation(&self.position.xyz()) * self.rotation;
         InstanceRaw {
-            translate: self.position.into(),
-            rotate: self.rotation.into()
+            transform: transform.into()
         }
     }
 }
@@ -43,12 +42,12 @@ pub struct PointLight {
 }
 
 impl BufferSendRaw for PointLight {
-    const ATTRIBS: &'static [wgpu::VertexAttribute] =
-        &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
+    const ATTRIBS: Option<&'static [wgpu::VertexAttribute]> = Some(
+        &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4]);
 }
 
 pub struct RenderSystem {
-    pub camera: FullCamera,
+    pub camera: CameraHandle,
     pub lights_bind_group_layout: BindGroupLayout,
     pub texture_bind_group_layout: BindGroupLayout,
     pub lights: Vec<PointLight>,
@@ -60,7 +59,7 @@ pub struct RenderSystem {
 }
 
 impl RenderSystem {
-    pub fn new(ctx: &mut WindowContext, camera: FullCamera) -> Self {
+    pub fn new(ctx: &mut WindowContext) -> Self {
         let texture_bind_group_layout = ctx.bind_group_layout_texture();
 
         let lights_bind_group_layout = ctx.bind_group_layout_buffer("lights", &[
@@ -77,6 +76,8 @@ impl RenderSystem {
         let lights_bind_group = ctx.bind_group("lights", &lights_bind_group_layout, &[
             lights_buffer.as_entire_binding()
         ]);
+
+        let camera = CameraHandle::new(ctx);
 
         let render_pipeline_layout = ctx.pipeline_layout(&[
             &texture_bind_group_layout,
@@ -103,22 +104,10 @@ impl RenderSystem {
         }
     }
 
-    pub fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool {
-        self.camera.handle_window_event(ctx, event)
-    }
-
-    pub fn handle_device_event(&mut self, ctx: &mut WindowContext, event: &DeviceEvent) {
-        self.camera.handle_device_event(ctx, event);
-    }
-
-    pub fn update(&mut self, ctx: &mut WindowContext) {
-        self.camera.update(ctx);
-    }
-
     pub fn resize(&mut self, ctx: &mut WindowContext, new_size: &PhysicalSize<u32>) {
         if ctx.resize(new_size) {
             self.depth_texture = Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
-            self.camera.resize(ctx, new_size);
+            self.camera.camera.resize(new_size.width, new_size.height);
         }
     }
 }

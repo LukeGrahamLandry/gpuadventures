@@ -9,6 +9,7 @@ mod resources;
 mod pipeline;
 mod systems;
 mod render;
+mod controller;
 
 fn main() {
     env_logger::init();

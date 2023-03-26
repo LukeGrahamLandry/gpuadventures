@@ -1,10 +1,10 @@
-use nalgebra::{Matrix4, Point4, Vector4};
+use nalgebra::{Matrix4, Point4, Vector3, Vector4};
 use wgpu::{Buffer, RenderPass};
 use winit::event::{KeyboardInput, VirtualKeyCode, WindowEvent};
+use crate::controller::CameraPerspective;
 use crate::model::{Model, ModelInstanceGroup};
 use crate::pipeline::BufferSendRaw;
-use crate::render::{FrameRenderContext, InstanceRaw, RenderSystem};
-use crate::systems::camera::FullCamera;
+use crate::render::{FrameRenderContext, Instance, InstanceRaw, RenderSystem};
 use crate::window::{App, WindowContext};
 
 #[repr(C)]
@@ -12,12 +12,13 @@ use crate::window::{App, WindowContext};
 struct Ball {
     position: [f32; 4],
     velocity: [f32; 4],
-    radius: [f32; 4]
+    radius: f32,
+    is_active: i32,  // 0 or 1
+    _extra: [i32; 2]
 }
 
 impl BufferSendRaw for Ball {
-    const ATTRIBS: &'static [wgpu::VertexAttribute] =
-        &wgpu::vertex_attr_array![5 => Float32x4, 6=> Float32x4, 7 => Float32x4];
+    const ATTRIBS: Option<&'static [wgpu::VertexAttribute]> = None;
 }
 
 
@@ -30,18 +31,14 @@ pub(crate) struct BallsSystem {
 impl BallsSystem {
     pub fn new(ctx: &mut WindowContext, renderer: &RenderSystem) -> Self {
         let empty_ball = Ball {
-            position: [0.0, 0.0, 0.0, 0.0],
+            position: [0.0, -1000.0, 0.0, 0.0],
             velocity: [0.0, 0.0, 0.0, 0.0],
-            radius: [0.0, 0.0, 0.0, 0.0],
+            radius: 0.0,
+            is_active: 0,
+            _extra: [0, 0]
         };
 
         let mut balls: Vec<Ball> = (0..50).map(|i| empty_ball).collect();
-
-        balls[0] = Ball {
-            position: [5.0, 25.0, 5.0, 1.0],
-            velocity: [0.0, 1.0, 0.0, 0.0],
-            radius: [5.0, 1.0, 0.0, 0.0],
-        };
 
         let balls_data = BallsSystem::balls_to_instances(&balls);
 
@@ -68,10 +65,17 @@ impl BallsSystem {
         }
     }
 
-    pub fn handle_window_event(&mut self, ctx: &mut WindowContext, camera: &FullCamera, event: &WindowEvent) -> bool {
-        let my_pos = camera.camera.position.to_homogeneous();
-        // let my_pos = (self.camera.projection.calc_matrix().try_inverse().unwrap().transform_point(&Point3::origin())).to_homogeneous();
-        let facing = camera.camera.facing().normalize();
+    pub fn handle_window_event(&mut self, ctx: &mut WindowContext, camera: &CameraPerspective, event: &WindowEvent) -> bool {
+        let my_pos = camera.position().to_homogeneous();
+        let facing = camera.facing().normalize();
+
+        let mut new_ball = Ball {
+            position: my_pos.into(),
+            velocity: facing.to_homogeneous().into(),
+            radius: 25.0,
+            is_active: 1,
+            _extra: [0, 0]
+        };
 
         if let WindowEvent::KeyboardInput {
             input: KeyboardInput {
@@ -81,18 +85,11 @@ impl BallsSystem {
             ..
         } = event {
             if keycode == &VirtualKeyCode::B {
-                self.balls[0] = Ball {
-                    position: my_pos.into(),
-                    velocity: facing.to_homogeneous().into(),
-                    radius: [25.0, 1.0, 0.0, 0.0],
-                };
+                self.balls[0] = new_ball;
             }
             if keycode == &VirtualKeyCode::N {
-                self.balls[0] = Ball {
-                    position: my_pos.into(),
-                    velocity: facing.to_homogeneous().into(),
-                    radius: [-25.0, 1.0, 0.0, 0.0],
-                };
+                new_ball.radius *= -1.0;
+                self.balls[0] = new_ball;
             }
         }
 
@@ -101,7 +98,7 @@ impl BallsSystem {
 
     pub fn update(&mut self, ctx: &mut WindowContext) {
         self.balls.iter_mut().for_each(|ball| {
-            if ball.radius[1] == 0.0 {
+            if ball.is_active == 0 {
                 return;
             }
 
@@ -113,7 +110,7 @@ impl BallsSystem {
             pos += velocity;
 
             if pos.y < -50.0 {
-                ball.radius[1] = 0.0;
+                ball.is_active = 0;
             }
 
             ball.position = pos.into();
@@ -132,10 +129,18 @@ impl BallsSystem {
     }
 
     fn balls_to_instances(balls: &[Ball]) -> Vec<InstanceRaw> {
+        let far_away = Matrix4::new_translation(&Vector3::new(0.0, -100.0, 0.0));
         balls.iter().map(|ball| {
-            InstanceRaw {
-                translate: if ball.radius[1] != 0.0 { [ball.position[0], ball.position[1], ball.position[2], 0.0] } else { [0.0, -50.0, 0.0, 0.0] },
-                rotate: Matrix4::identity().into(),
+            if ball.is_active != 0 {
+                let position = Vector3::new(ball.position[0], ball.position[1], ball.position[2]);
+                let transform = Matrix4::new_translation(&position);
+                InstanceRaw {
+                    transform: transform.into()
+                }
+            } else {
+                InstanceRaw {
+                    transform: far_away.into()
+                }
             }
         }).collect()
     }

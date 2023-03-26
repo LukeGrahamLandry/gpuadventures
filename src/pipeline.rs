@@ -2,6 +2,7 @@ use crate::texture;
 use crate::window::WindowContext;
 use wgpu::*;
 use wgpu::util::DeviceExt;
+use std::mem;
 
 impl WindowContext {
     pub(crate) fn write_buffer<T>(&self, buffer: &Buffer, data: &T) where T: BufferSendRaw {
@@ -148,6 +149,12 @@ impl WindowContext {
         })
     }
 
+    pub(crate) fn command_encoder(&self, label: &str) -> CommandEncoder {
+        self.device.create_command_encoder(&CommandEncoderDescriptor {
+            label: Some(&*concat(label, "Command Encoder")),
+        })
+    }
+
     pub(crate) fn render_pass<'f>(&self, encoder: &'f mut CommandEncoder, screen_texture: &'f TextureView, depth_texture: &'f TextureView) -> RenderPass<'f> {
         encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Render Pass"),
@@ -190,14 +197,20 @@ pub trait BufferSendRaw: Sized + 'static {
     // TODO: i should be able to make this derivable and get the types that way.
     //       and take a shader location for the VertexAttribute so you can use the same struct in different pipelines.
     //       even generate the wgsl struct with a macro?
-    const ATTRIBS: &'static [VertexAttribute];
+    const ATTRIBS: Option<&'static [VertexAttribute]>;
 
     fn desc<'a>(step: VertexStepMode) -> VertexBufferLayout<'a> {
-        use std::mem;
-        VertexBufferLayout {
-            array_stride: mem::size_of::<Self>() as BufferAddress,
-            step_mode: step,
-            attributes: &Self::ATTRIBS
+        match Self::ATTRIBS {
+            None => {
+                panic!("Cannot create VertexBufferLayout when BufferSendRaw::ATTRIBS is None");
+            }
+            Some(attributes) => {
+                VertexBufferLayout {
+                    array_stride: mem::size_of::<Self>() as BufferAddress,
+                    step_mode: step,
+                    attributes
+                }
+            }
         }
     }
 
@@ -228,11 +241,8 @@ impl<T> BufferSendRaw for Vec<T> where T: BufferSendRaw {
         slice_to_bytes(self.as_slice())
     }
 
-    const ATTRIBS: &'static [VertexAttribute] = &[];
-
-    fn desc<'a>(_step: VertexStepMode) -> VertexBufferLayout<'a> {
-        panic!("BufferSendFast for dynamic Vec cannot provide a VertexBufferLayout.")
-    }
+    // can be used for storage buffers but not vertex buffers
+    const ATTRIBS: Option<&'static [VertexAttribute]> = None;
 }
 
 fn slice_to_bytes<T: Sized + BufferSendRaw>(p: &[T]) -> &[u8] {

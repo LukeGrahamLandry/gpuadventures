@@ -1,4 +1,4 @@
-use wgpu::{BindGroup, BindGroupLayout, Buffer, ComputePipeline, RenderPass, RenderPipeline, SurfaceError};
+use wgpu::{BindGroup, BindGroupLayout, Buffer, CommandBuffer, ComputePipeline, RenderPass, RenderPipeline, SurfaceError};
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, WindowEvent};
 use crate::model::{Model, ModelVertex};
@@ -15,8 +15,7 @@ struct Boid {
 }
 
 impl BufferSendRaw for Boid {
-    const ATTRIBS: &'static [wgpu::VertexAttribute] =
-        &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4];
+    const ATTRIBS: Option<&'static [wgpu::VertexAttribute]> = Some(&wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4]);
 }
 
 pub(crate) struct BoidsSystem {
@@ -91,7 +90,9 @@ impl BoidsSystem {
         }
     }
 
-    pub(crate) fn update(&mut self, encoder: &mut wgpu::CommandEncoder) {
+    pub(crate) fn update(&mut self, ctx: &WindowContext) -> CommandBuffer {
+        let mut encoder = ctx.command_encoder("boids update");
+
         {
             let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("Boids compute pass"),
@@ -104,9 +105,10 @@ impl BoidsSystem {
             compute_pass.dispatch_workgroups((self.boids_count as u32 / 64), 1, 1);
         }
 
-        {   // shader always reads from 0 and writes to 1. copy 1 to 0 to prep for a new frame.
-            encoder.copy_buffer_to_buffer(&self.boids_buffers[1], 0, &self.boids_buffers[0], 0, self.boids_buffers[0].size());
-        }
+        // shader always reads from 0 and writes to 1. copy 1 to 0 to prep for a new frame.
+        encoder.copy_buffer_to_buffer(&self.boids_buffers[1], 0, &self.boids_buffers[0], 0, self.boids_buffers[0].size());
+
+        encoder.finish()
     }
 
     pub(crate) fn render<'f>(&'f mut self, frame: &mut FrameRenderContext<'f>) {

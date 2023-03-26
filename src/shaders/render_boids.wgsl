@@ -22,7 +22,6 @@ struct VertexInput {
 struct BoidInstanceInput {
     @location(5) position: vec4<f32>,
     @location(6) velocity: vec4<f32>,
-    
 };
 
 struct VertexOutput {

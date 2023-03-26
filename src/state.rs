@@ -1,18 +1,10 @@
-use std::fmt::Debug;
-use std::mem::{size_of, transmute};
-use nalgebra::{Matrix, Matrix4, Matrix4x5, Point3, Point4, Quaternion, Rotation3, Transform3, Unit, UnitQuaternion, Vector2, Vector3, Vector4};
-use wgpu::{CommandEncoder, MapMode, RenderPass, VertexBufferLayout};
-use wgpu::util::DeviceExt;
-use winit::event::{DeviceEvent, ElementState, KeyboardInput, VirtualKeyCode, WindowEvent};
-use crate::model::{Material, Model, ModelVertex, Vertex};
-use crate::{resources, texture};
-use crate::pipeline::{AsBufferSend, BufferSendRaw};
+use winit::event::{DeviceEvent, WindowEvent};
+use crate::controller::CameraController;
+use crate::controller::spectator::SpectatorCameraController;
 use crate::window::{App, WindowContext};
-use noise::{NoiseFn, Perlin, Seedable, Simplex};
-use crate::systems::camera::FullCamera;
 use crate::systems::boids::BoidsSystem;
 use crate::systems::balls::BallsSystem;
-use crate::systems::terrain::{Chunk, TerrainSystem};
+use crate::systems::terrain::TerrainSystem;
 use crate::render::{FrameRenderContext, RenderSystem};
 use crate::systems::cubes::CubesSystem;
 use crate::systems::lights::LightsSystem;
@@ -24,12 +16,13 @@ pub(crate) struct State {
     cubes: CubesSystem,
     terrain: TerrainSystem,
     lights: LightsSystem,
+    player_controller: Box<dyn CameraController>,
 }
 
 impl App for State {
     fn new(ctx: &mut WindowContext) -> Self {
-        let camera = FullCamera::new(ctx);
-        let renderer = RenderSystem::new(ctx, camera);
+        let renderer = RenderSystem::new(ctx);
+        let player_controller = SpectatorCameraController::new(15.0, 0.4);
         let balls = BallsSystem::new(ctx, &renderer);
         let boids = BoidsSystem::new(ctx, &renderer, &balls);
         let cubes = CubesSystem::new(ctx, &renderer);
@@ -38,6 +31,7 @@ impl App for State {
 
         State {
             renderer,
+            player_controller: Box::new(player_controller),
             boids,
             balls,
             cubes,
@@ -47,30 +41,24 @@ impl App for State {
     }
 
     fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool {
-        self.renderer.handle_window_event(ctx, event);
-        self.balls.handle_window_event(ctx, &self.renderer.camera, event);
+        self.balls.handle_window_event(ctx, &self.renderer.camera.camera, event);
+        self.player_controller.handle_window_event(ctx, event);
         false
     }
 
     fn handle_device_event(&mut self, ctx: &mut WindowContext, event: &DeviceEvent) {
-        self.renderer.handle_device_event(ctx, event);
+        self.player_controller.handle_device_event(ctx, event);
     }
 
     fn update(&mut self, ctx: &mut WindowContext) {
-        self.renderer.update(ctx);
+        self.player_controller.update(ctx, &mut self.renderer.camera);
         self.balls.update(ctx);
         self.lights.update(ctx, &mut self.renderer);
         self.cubes.update(ctx);
     }
 
     fn render(&mut self, ctx: &mut WindowContext) -> Result<(), wgpu::SurfaceError> {
-        let mut encoder = ctx.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("Render Encoder"),
-        });
-
-        {
-            self.boids.update(&mut encoder);
-        }
+        let mut encoder = ctx.command_encoder("render");
 
         let output = ctx.surface.get_current_texture()?;
         let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -89,9 +77,12 @@ impl App for State {
             self.cubes.render(&mut frame);
             self.boids.render(&mut frame);
             self.balls.render(&mut frame);
-        }
+        };
 
-        ctx.queue.submit(std::iter::once(encoder.finish()));
+        ctx.queue.submit([
+            self.boids.update(ctx),
+            encoder.finish()
+        ].into_iter());
 
         output.present();
 

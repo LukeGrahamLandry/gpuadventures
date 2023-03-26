@@ -14,7 +14,9 @@ struct BoundingSphere {
 struct Ball {
     position: vec4<f32>,
     velocity: vec4<f32>,
-    radius: vec4<f32>
+    radius: f32,
+    is_active: i32,   // 0 or 1
+    extra: vec2<i32>
 };
 
 @group(0) @binding(0)
@@ -82,7 +84,7 @@ fn cs_main(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(local_
 
     var pull: vec4<f32> = vec4<f32>(0.0, 0.0, 0.0, 0.0);
     for (i=0u;i<arrayLength(&balls);i++){
-        if (balls[i].radius.y == 0.0){
+        if (balls[i].is_active == 0){
             continue;
         }
 
@@ -92,17 +94,20 @@ fn cs_main(@builtin(global_invocation_id) global_id : vec3<u32>, @builtin(local_
         }
 
         let vel = balls[i].velocity;
-        let radius = balls[i].radius.x;
+        let radius = balls[i].radius;
 
-        for (var j=-10;j<10;j++){
-            let check_pos = pos + (vel * f32(j));
-            let dist = distance(my_position, check_pos);
-            if (dist < abs(radius)) {
-                if (radius > 0.0) {
+        if (radius > 0.0) {
+            for (var j=-10;j<10;j++){
+                let check_pos = pos + (vel * f32(j));
+                let dist = distance(my_position, check_pos);
+                if (dist < radius) {
                     pull += normalize(my_position - check_pos);
-                } else {
-                    pull += normalize(check_pos - my_position);
                 }
+            }
+        } else {
+            let dist = distance(my_position, pos);
+            if (dist < abs(radius)) {
+                pull += normalize(pos - my_position);
             }
         }
     }

@@ -16,7 +16,7 @@ const NUM_INSTANCES_PER_ROW: u32 = 10;
 const SPACE_BETWEEN: f32 = 5.0;
 
 impl CubesSystem {
-    pub(crate)  fn new(ctx: &mut WindowContext, renderer: &RenderSystem) -> Self {
+    pub(crate) fn new(ctx: &mut WindowContext, renderer: &RenderSystem) -> Self {
         let instances = (0..NUM_INSTANCES_PER_ROW).flat_map(|z| {
             (0..NUM_INSTANCES_PER_ROW).map(move |x| {
                 let x = SPACE_BETWEEN * (x as f32 - NUM_INSTANCES_PER_ROW as f32 / 2.0);

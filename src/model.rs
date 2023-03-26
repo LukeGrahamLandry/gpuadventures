@@ -156,9 +156,9 @@ impl WindowContext {
 }
 
 impl BufferSendRaw for ModelVertex {
-    const ATTRIBS: &'static [VertexAttribute] = &wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x2];
+    const ATTRIBS: Option<&'static [VertexAttribute]> = Some(&wgpu::vertex_attr_array![0 => Float32x4, 1 => Float32x4, 2 => Float32x2]);
 }
 
 impl BufferSendRaw for u32 {
-    const ATTRIBS: &'static [VertexAttribute] = &wgpu::vertex_attr_array![0 => Uint32];
+    const ATTRIBS: Option<&'static [VertexAttribute]> = Some(&wgpu::vertex_attr_array![0 => Uint32]);
 }
