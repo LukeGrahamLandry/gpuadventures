@@ -2,3 +2,4 @@
 **/.DS_Store
 /.idea
 engine/Cargo.lock
+fileformats/Cargo.lock

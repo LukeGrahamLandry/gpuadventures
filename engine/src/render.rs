@@ -10,13 +10,22 @@ use crate::window::WindowContext;
 
 pub struct Instance {
     pub position: Vector4<f32>,
-    pub rotation: Matrix4<f32>
+    pub rotation: Matrix4<f32>,
+    pub scale: f32
 }
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct InstanceRaw {
     pub transform: [[f32; 4]; 4],
+}
+
+impl InstanceRaw {
+    pub(crate) fn new() -> InstanceRaw {
+        InstanceRaw {
+            transform: Matrix4::identity().into()
+        }
+    }
 }
 
 impl BufferSendRaw for InstanceRaw {
@@ -26,7 +35,7 @@ impl BufferSendRaw for InstanceRaw {
 
 impl AsBufferSend<InstanceRaw> for Instance {
     fn as_raw(&self) -> InstanceRaw {
-        let transform = Matrix4::new_translation(&self.position.xyz()) * self.rotation;
+        let transform = Matrix4::new_translation(&self.position.xyz()) * Matrix4::new_scaling(self.scale) * self.rotation;
         InstanceRaw {
             transform: transform.into()
         }

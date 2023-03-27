@@ -130,6 +130,7 @@ impl TerrainSystem {
             "Chunk Instance", &Instance {
                 position: Vector4::new(0.0, 0.0, 0.0, 0.0),
                 rotation: Matrix4::identity(),
+                scale: 1.0
             }.as_raw(),
             wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
         );

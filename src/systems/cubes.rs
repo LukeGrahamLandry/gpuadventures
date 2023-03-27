@@ -34,6 +34,7 @@ impl CubesSystem {
                 Instance {
                     position: position.to_homogeneous(),
                     rotation: rotation.to_homogeneous(),
+                    scale: 1.0
                 }
             })
         }).collect::<Vec<_>>();

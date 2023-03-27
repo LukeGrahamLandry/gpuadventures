@@ -42,7 +42,7 @@ pub struct Mesh {
 
 pub struct ModelInstanceGroup {
     pub model: Model,
-    pub instance_count: usize,
+    pub instance_count: usize,  // just the amount to render. not the total size of buffer if managed by an ObjectInstances
     pub instance_buffer: Buffer
 }
 
