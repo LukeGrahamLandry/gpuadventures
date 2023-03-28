@@ -4,10 +4,12 @@ use winit::dpi::PhysicalSize;
 
 use crate::controller::CameraHandle;
 use crate::model::ModelVertex;
+use crate::objects::WorldObjectSystem;
 use crate::pipeline::{AsBufferSend, BufferSendRaw};
 use crate::texture::Texture;
 use crate::window::WindowContext;
 
+#[derive(Clone, Debug)]
 pub struct Instance {
     pub position: Vector4<f32>,
     pub rotation: Matrix4<f32>,
@@ -63,7 +65,8 @@ pub struct RenderSystem {
     pub lights_bind_group: BindGroup,
     pub render_pipeline_layout: PipelineLayout,
     pub depth_texture: Texture,
-    pub render_pipeline: RenderPipeline
+    pub render_pipeline: RenderPipeline,
+    pub objects: WorldObjectSystem
 }
 
 impl RenderSystem {
@@ -109,6 +112,7 @@ impl RenderSystem {
             render_pipeline_layout,
             depth_texture,
             render_pipeline,
+            objects: WorldObjectSystem::new()
         }
     }
 
@@ -118,6 +122,7 @@ impl RenderSystem {
             self.camera.camera.resize(new_size.width, new_size.height);
         }
     }
+
 }
 
 pub struct FrameRenderContext<'frame> {

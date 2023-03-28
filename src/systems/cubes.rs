@@ -1,20 +1,22 @@
 use nalgebra::{Unit, UnitQuaternion, Vector3};
 
-use engine::model::ModelInstanceGroup;
-use engine::pipeline::AsBufferSend;
+use engine::objects::{ObjectInstanceId, ObjectTypeId};
 use engine::render::{FrameRenderContext, Instance, RenderSystem};
 use engine::window::WindowContext;
 
 pub(crate) struct CubesSystem {
-    instances: Vec<Instance>,
-    models: ModelInstanceGroup,
+    instances: Vec<ObjectInstanceId>,
+    model: ObjectTypeId,
 }
 
 const NUM_INSTANCES_PER_ROW: u32 = 10;
 const SPACE_BETWEEN: f32 = 5.0;
 
 impl CubesSystem {
-    pub(crate) fn new(ctx: &mut WindowContext, renderer: &RenderSystem) -> Self {
+    pub(crate) fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem) -> Self {
+        let model = ctx.load_model("cube.obj", env!("OUT_DIR"), &renderer.texture_bind_group_layout);
+        let model = renderer.objects.add_model(ctx, model);
+
         let instances = (0..NUM_INSTANCES_PER_ROW).flat_map(|z| {
             (0..NUM_INSTANCES_PER_ROW).map(move |x| {
                 let x = SPACE_BETWEEN * (x as f32 - NUM_INSTANCES_PER_ROW as f32 / 2.0);
@@ -37,41 +39,25 @@ impl CubesSystem {
                     scale: 1.0
                 }
             })
+        }).map(|inst| {
+            renderer.objects.add_instance(model, inst)
         }).collect::<Vec<_>>();
 
-        let instance_buffer = ctx.buffer_init(
-            "Instance", &instances.as_raw(),
-            wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST
-        );
-
-        let models = ModelInstanceGroup {
-            model: ctx.load_model("cube.obj", env!("OUT_DIR"), &renderer.texture_bind_group_layout),
-            instance_count: instances.len(),
-            instance_buffer,
-        };
 
         CubesSystem {
+            model,
             instances,
-            models
         }
     }
 
-    pub(crate) fn update(&mut self, ctx: &mut WindowContext) {
+    pub(crate) fn update(&mut self, renderer: &mut RenderSystem) {
         let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01).to_homogeneous();
-        let instance_data = self.instances.iter_mut().enumerate().map(|(i, inst) | {
-            // let frame_shift = Vector4::new(0.0, if ctx.timer.frame_count / ((i as i32) + 1) % 2 == 0 { 0.01 } else { -0.01 }, 0.0, 0.0);
+        for (i, id) in self.instances.iter().enumerate() {
             if i % 2 == 0 {
-                inst.rotation *= frame_rot;
+                renderer.objects.update_instance(*id, |inst| {
+                    inst.rotation *= frame_rot;
+                });
             }
-            // inst.position -= frame_shift;
-            inst.as_raw()
-        }).collect::<Vec<_>>();
-
-        ctx.write_buffer(&self.models.instance_buffer, &instance_data);
-    }
-
-    pub(crate) fn render<'f>(&'f mut self, frame: &mut FrameRenderContext<'f>) {
-        frame.render_pass.set_pipeline(&frame.renderer.render_pipeline);
-        frame.draw_models(&self.models);
+        }
     }
 }

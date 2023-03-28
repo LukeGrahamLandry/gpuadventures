@@ -24,11 +24,11 @@ pub(crate) struct State {
 
 impl App for State {
     fn new(ctx: &mut WindowContext) -> Self {
-        let renderer = RenderSystem::new(ctx);
+        let mut renderer = RenderSystem::new(ctx);
         let player_controller = SpectatorCameraController::new(15.0, 0.4);
         let balls = BallsSystem::new(ctx, &renderer);
         let boids = BoidsSystem::new(ctx, &renderer, &balls);
-        let cubes = CubesSystem::new(ctx, &renderer);
+        let cubes = CubesSystem::new(ctx, &mut renderer);
         let terrain = TerrainSystem::new(ctx, &renderer);
         let lights = LightsSystem::new(ctx, &renderer);
 
@@ -57,7 +57,8 @@ impl App for State {
         self.player_controller.update(ctx, &mut self.renderer.camera);
         self.balls.update(ctx);
         self.lights.update(ctx, &mut self.renderer);
-        self.cubes.update(ctx);
+        self.cubes.update(&mut self.renderer);
+        self.renderer.objects.update(ctx);
     }
 
     fn render(&mut self, ctx: &mut WindowContext) -> Result<(), wgpu::SurfaceError> {
@@ -75,9 +76,9 @@ impl App for State {
                 render_pass
             };
 
+            self.renderer.objects.render(&mut frame);
             self.lights.render(&mut frame);
             self.terrain.render(&mut frame);
-            self.cubes.render(&mut frame);
             self.boids.render(&mut frame);
             self.balls.render(&mut frame);
         };

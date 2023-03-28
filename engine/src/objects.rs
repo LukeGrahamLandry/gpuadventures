@@ -1,7 +1,6 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::mem::size_of;
-use std::sync::RwLock;
 use wgpu::BufferAddress;
 use crate::model::{Model, ModelInstanceGroup};
 use crate::pipeline::{AsBufferSend, BufferSendRaw};
@@ -18,6 +17,7 @@ pub struct ObjectTypeData {
     pub model: Model
 }
 
+/// Does instanced rendering to efficiently render the same model many times in one scene with different transforms.
 pub struct WorldObjectSystem {
     objects: HashMap<ObjectTypeId, ObjectInstances>
 }
@@ -27,14 +27,20 @@ struct ObjectInstances {
     dirty: HashSet<ObjectInstanceId>,  // instances that have changed
     lowest_removed: Option<usize>,  // any indexes higher than this are invalid now
     raw_indexes: HashMap<ObjectInstanceId, usize>,  // indexes into raw_data, so it can be updated in place
-    raw_data: Vec<InstanceRaw>,
-    buffer: ModelInstanceGroup,
+    raw_data: Vec<InstanceRaw>,  // TODO: this is redundant. since im tracking the dirty ones, i should just write to the buffer directly from self.instances
+    buffer: ModelInstanceGroup,  // a handle to the instance data on the gpu
     buffer_capacity: usize,
     had_remove: bool,
     not_dirty: Cell<bool>
 }
 
 impl WorldObjectSystem {
+    pub fn new() -> WorldObjectSystem {
+        WorldObjectSystem {
+            objects: HashMap::new()
+        }
+    }
+
     pub fn add_model(&mut self, ctx: &WindowContext, model: Model) -> ObjectTypeId {
         let id = ObjectTypeId(fastrand::u64(0..u64::MAX));
         self.objects.insert(id, ObjectInstances {
@@ -79,6 +85,14 @@ impl WorldObjectSystem {
         objects.set_dirty();
     }
 
+    pub fn update_instance<F>(&mut self, id: ObjectInstanceId, action: F) where F: FnOnce(&mut Instance) {
+        let objects = self.objects.get_mut(&id.0).unwrap();
+        let instance = objects.instances.get_mut(&id).unwrap();
+        action(instance);
+        objects.dirty.insert(id);
+        objects.set_dirty();
+    }
+
     pub fn remove_instance(&mut self, id: ObjectInstanceId) -> Option<Instance> {
         let objects = self.objects.get_mut(&id.0).unwrap();
         let found = objects.instances.remove(&id);
@@ -97,12 +111,13 @@ impl WorldObjectSystem {
     /// Must be called once per frame before render.
     pub fn update(&mut self, ctx: &WindowContext) {
         for instances in self.objects.values_mut() {
-            instances.update_buffer(ctx);
+            instances.update(ctx);
         }
     }
 
     /// Draws all objects to the frame.
     pub fn render<'f>(&'f self, frame: &mut FrameRenderContext<'f>){
+        frame.render_pass.set_pipeline(&frame.renderer.render_pipeline);
         for instances in self.objects.values() {
             instances.render(frame);
         }
