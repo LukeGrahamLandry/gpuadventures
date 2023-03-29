@@ -1,14 +1,15 @@
 use winit::event::{DeviceEvent, WindowEvent};
+
 use engine::controller::CameraController;
 use engine::controller::spectator::SpectatorCameraController;
 use engine::render::{FrameRenderContext, RenderSystem};
 use engine::window::{App, WindowContext};
 
-use crate::systems::boids::BoidsSystem;
 use crate::systems::balls::BallsSystem;
-use crate::systems::terrain::TerrainSystem;
+use crate::systems::boids::BoidsSystem;
 use crate::systems::cubes::CubesSystem;
 use crate::systems::lights::LightsSystem;
+use crate::systems::terrain::TerrainSystem;
 
 mod systems;
 
@@ -19,7 +20,7 @@ pub(crate) struct State {
     cubes: CubesSystem,
     terrain: TerrainSystem,
     lights: LightsSystem,
-    player_controller: Box<dyn CameraController>,
+    player_controller: Box<dyn CameraController>
 }
 
 impl App for State {
@@ -31,6 +32,8 @@ impl App for State {
         let cubes = CubesSystem::new(ctx, &mut renderer);
         let terrain = TerrainSystem::new(ctx, &renderer);
         let lights = LightsSystem::new(ctx, &renderer);
+
+        engine::run_tests(ctx);
 
         State {
             renderer,
@@ -46,6 +49,7 @@ impl App for State {
     fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool {
         self.balls.handle_window_event(ctx, &self.renderer.camera.camera, event);
         self.player_controller.handle_window_event(event);
+
         false
     }
 
@@ -58,7 +62,7 @@ impl App for State {
         self.balls.update(ctx);
         self.lights.update(ctx, &mut self.renderer);
         self.cubes.update(&mut self.renderer);
-        self.renderer.objects.update(ctx);
+        self.renderer.update(ctx);
     }
 
     fn render(&mut self, ctx: &mut WindowContext) -> Result<(), wgpu::SurfaceError> {
@@ -76,7 +80,7 @@ impl App for State {
                 render_pass
             };
 
-            self.renderer.objects.render(&mut frame);
+            self.renderer.render(&mut frame);
             self.lights.render(&mut frame);
             self.terrain.render(&mut frame);
             self.boids.render(&mut frame);

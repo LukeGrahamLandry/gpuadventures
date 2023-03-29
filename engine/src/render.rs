@@ -1,6 +1,7 @@
 use nalgebra::{Matrix4, Vector4};
 use wgpu::{BindGroup, BindGroupLayout, Buffer, PipelineLayout, RenderPass, RenderPipeline};
 use winit::dpi::PhysicalSize;
+use crate::collections::{AsRawData, RawData};
 
 use crate::controller::CameraHandle;
 use crate::model::ModelVertex;
@@ -29,6 +30,16 @@ impl InstanceRaw {
         }
     }
 }
+
+
+impl Default for InstanceRaw {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RawData for InstanceRaw {}
+impl AsRawData<InstanceRaw> for Instance {}
 
 impl BufferSendRaw for InstanceRaw {
     const ATTRIBS: Option<&'static [wgpu::VertexAttribute]> = Some(
@@ -114,6 +125,14 @@ impl RenderSystem {
             render_pipeline,
             objects: WorldObjectSystem::new()
         }
+    }
+
+    pub fn render<'f>(&'f self, frame: &mut FrameRenderContext<'f>) {
+        self.objects.render(frame);
+    }
+
+    pub fn update(&mut self, ctx: &mut WindowContext) {
+        self.objects.update(ctx);
     }
 
     pub fn resize(&mut self, ctx: &mut WindowContext, new_size: &PhysicalSize<u32>) {

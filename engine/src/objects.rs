@@ -18,6 +18,7 @@ pub struct ObjectTypeData {
 }
 
 /// Does instanced rendering to efficiently render the same model many times in one scene with different transforms.
+#[derive(Default)]
 pub struct WorldObjectSystem {
     objects: HashMap<ObjectTypeId, ObjectInstances>
 }
@@ -27,7 +28,7 @@ struct ObjectInstances {
     dirty: HashSet<ObjectInstanceId>,  // instances that have changed
     lowest_removed: Option<usize>,  // any indexes higher than this are invalid now
     raw_indexes: HashMap<ObjectInstanceId, usize>,  // indexes into raw_data, so it can be updated in place
-    raw_data: Vec<InstanceRaw>,  // TODO: this is redundant. since im tracking the dirty ones, i should just write to the buffer directly from self.instances
+    raw_data: Vec<InstanceRaw>,  // TODO: this is redundant. since im tracking the indexes anyway, i should just write to the buffer directly from self.instances
     buffer: ModelInstanceGroup,  // a handle to the instance data on the gpu
     buffer_capacity: usize,
     had_remove: bool,
@@ -117,6 +118,7 @@ impl WorldObjectSystem {
 
     /// Draws all objects to the frame.
     pub fn render<'f>(&'f self, frame: &mut FrameRenderContext<'f>){
+        // TODO: let model set custom render pipeline for unique shaders
         frame.render_pass.set_pipeline(&frame.renderer.render_pipeline);
         for instances in self.objects.values() {
             instances.render(frame);
@@ -124,9 +126,10 @@ impl WorldObjectSystem {
     }
 }
 
+// TODO: abstract out a generic buffer array list
 impl ObjectInstances {
     fn render<'f>(&'f self, frame: &mut FrameRenderContext<'f>){
-        assert!(self.not_dirty.get());  // didnt call update_buffer
+        debug_assert!(self.not_dirty.get());  // didnt call update_buffer
 
         if self.buffer.instance_count > 0 {
             frame.draw_models(&self.buffer);
@@ -141,6 +144,9 @@ impl ObjectInstances {
             self.update_buffer(ctx);
         }
         self.not_dirty.set(true);
+
+        debug_assert_eq!(self.instances.len(), self.raw_data.len());
+        debug_assert_eq!(self.instances.len(), self.raw_indexes.len());
     }
 
     fn update_buffer(&mut self, ctx: &WindowContext) {
@@ -187,6 +193,8 @@ impl ObjectInstances {
         let new_buffer = ctx.buffer_init("objects", &initial_contents, self.buffer.instance_buffer.usage());
         self.buffer_capacity = initial_contents.len();
         self.buffer.instance_buffer = new_buffer;
+
+        debug_assert_eq!(self.buffer.instance_buffer.size() as usize, self.buffer_capacity * size_of::<InstanceRaw>());  // incorrectly resized
     }
 
     fn append_to_buffer(&mut self, ctx: &WindowContext, data: InstanceRaw) {
@@ -199,12 +207,12 @@ impl ObjectInstances {
         self.buffer.instance_count += 1;
         self.write_buffer_slot(ctx, self.raw_data.len() - 1);
 
-        assert_eq!(self.buffer.instance_count, self.raw_data.len());  // miscounting how many are in buffer
-        assert!(self.buffer.instance_count <= self.buffer_capacity);  // needed to resize
+        debug_assert_eq!(self.buffer.instance_count, self.raw_data.len());  // miscounting how many are in buffer
+        debug_assert!(self.buffer.instance_count <= self.buffer_capacity);  // failed to resize
     }
 
     fn write_buffer_slot(&mut self, ctx: &WindowContext, index: usize) {
-        assert!(index < self.buffer.instance_count);  // calling write to append
+        debug_assert!(index < self.buffer.instance_count);  // calling write to append
         let offset = size_of::<InstanceRaw>() * index;
         ctx.queue.write_buffer(&self.buffer.instance_buffer, offset as BufferAddress, self.raw_data[index].as_buffer_bytes());
     }

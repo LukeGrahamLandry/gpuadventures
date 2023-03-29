@@ -1,12 +1,11 @@
 use nalgebra::{Unit, UnitQuaternion, Vector3};
 
 use engine::objects::{ObjectInstanceId, ObjectTypeId};
-use engine::render::{FrameRenderContext, Instance, RenderSystem};
+use engine::render::{Instance, RenderSystem};
 use engine::window::WindowContext;
 
 pub(crate) struct CubesSystem {
-    instances: Vec<ObjectInstanceId>,
-    model: ObjectTypeId,
+    instances: Vec<ObjectInstanceId>
 }
 
 const NUM_INSTANCES_PER_ROW: u32 = 10;
@@ -45,7 +44,6 @@ impl CubesSystem {
 
 
         CubesSystem {
-            model,
             instances,
         }
     }
