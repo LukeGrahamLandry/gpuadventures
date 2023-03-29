@@ -1,11 +1,11 @@
 use std::marker::PhantomData;
 use std::mem::size_of;
-use wgpu::{Buffer, BufferAddress, BufferBinding, BufferSize, BufferSlice, BufferUsages, CommandEncoderDescriptor, MapMode};
-use crate::collections::{AsRawData, RawData};
-use crate::pipeline::BufferSendRaw;
+use wgpu::{BindingResource, Buffer, BufferAddress, BufferBinding, BufferSize, BufferSlice, BufferUsages, CommandEncoderDescriptor, MapMode};
+use crate::collections::{AsBufferBytes, AsBufferSend, BufferSendRaw};
+
 use crate::window::WindowContext;
 
-pub struct BufferVec<E: AsRawData<Raw>, Raw: RawData> {
+pub struct BufferVec<E: AsBufferSend<Raw>, Raw: BufferSendRaw> {
     data: Vec<E>,
     buffer: Buffer,
     buffer_capacity: usize,
@@ -18,7 +18,7 @@ pub enum PotentiallyResized {
     BufferNotResized
 }
 
-impl<E: AsRawData<Raw>, Raw: RawData> BufferVec<E, Raw> {
+impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
     pub fn new(ctx: &mut WindowContext, data: Vec<E>, usages: BufferUsages) -> BufferVec<E, Raw> {
         let buffer_capacity = data.len().max(8);
         let extra = buffer_capacity - data.len();
@@ -40,13 +40,13 @@ impl<E: AsRawData<Raw>, Raw: RawData> BufferVec<E, Raw> {
     /// For use in a bind group.
     /// Since calling push may recreate the buffer to resize it, you cannot cache this result.
     /// You always need to recreate the bind group.
-    pub fn buffer_binding(&self) -> BufferBinding {
+    pub fn as_entire_binding(&self) -> BindingResource {
         debug_assert!(!self.is_empty());
-        BufferBinding {
+        BindingResource::Buffer(BufferBinding {
             buffer: &self.buffer,
             offset: 0,
             size: Some(BufferSize::new((self.len() * size_of::<Raw>()) as u64).unwrap()),
-        }
+        })
     }
 
     /// For use as a vertex/index/instance buffer.
@@ -54,6 +54,10 @@ impl<E: AsRawData<Raw>, Raw: RawData> BufferVec<E, Raw> {
     pub fn buffer_slice(&self) -> BufferSlice {
         let end = (self.len() * size_of::<Raw>()) as BufferAddress;
         self.buffer.slice(0..end)
+    }
+
+    pub fn clear(&mut self) {
+        self.data.clear()
     }
 
     pub fn len(&self) -> usize {
@@ -68,13 +72,17 @@ impl<E: AsRawData<Raw>, Raw: RawData> BufferVec<E, Raw> {
         &self.data[i]
     }
 
+    pub fn get_all(&self) -> &[E] {
+        &self.data
+    }
+
     pub fn set(&mut self, ctx: &mut WindowContext, i: usize, x: E){
         self.data[i] = x;
         self.update_buffer_slot(ctx, i);
     }
 
     // doesn't shrink the buffer or zero the last slot
-    pub fn remove(&mut self, ctx: &mut WindowContext, index: usize){
+    pub fn remove(&mut self, ctx: &WindowContext, index: usize){
         self.data.remove(index);
 
         // rewrite everything past that index = shift everything left one
@@ -83,9 +91,15 @@ impl<E: AsRawData<Raw>, Raw: RawData> BufferVec<E, Raw> {
         }
     }
 
+    pub fn modify<F>(&mut self, ctx: &WindowContext, i: usize, action: F) where F: FnOnce(&mut E) {
+        let x = &mut self.data[i];
+        action(x);
+        self.update_buffer_slot(ctx, i);
+    }
+
     /// If there os no room in the buffer for the added element, a new larger buffer will be made.
     /// This means that any bind groups must be recreated if this function returns BufferResized.
-    pub fn push(&mut self, ctx: &mut WindowContext, x: E) -> PotentiallyResized {
+    pub fn push(&mut self, ctx: &WindowContext, x: E) -> PotentiallyResized {
         let result = if self.data.len() >= self.buffer_capacity {
             self.grow_buffer(ctx);
             PotentiallyResized::BufferResized
@@ -98,7 +112,7 @@ impl<E: AsRawData<Raw>, Raw: RawData> BufferVec<E, Raw> {
         result
     }
 
-    fn update_buffer_slot(&self, ctx: &mut WindowContext, i: usize) {
+    fn update_buffer_slot(&self, ctx: &WindowContext, i: usize) {
         let offset = (i * size_of::<Raw>()) as BufferAddress;
         debug_assert!(offset < self.buffer.size());
         ctx.queue.write_buffer(&self.buffer, offset, self.data[i].as_raw().as_buffer_bytes());
@@ -127,8 +141,8 @@ impl<E: AsRawData<Raw>, Raw: RawData> BufferVec<E, Raw> {
 
 pub(crate) mod tests {
     use std::time::Instant;
-    use nalgebra::{Matrix, Matrix4, Vector4};
-    use crate::pipeline::AsBufferSend;
+    use nalgebra::Vector4;
+    use crate::collections::AsBufferBytes;
     use crate::render::{Instance, InstanceRaw};
     use super::*;
 
@@ -160,7 +174,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn assert_buffer_contents<E: AsRawData<Raw>, Raw: RawData>(list: &BufferVec<E, Raw>, ctx: &mut WindowContext){
+    fn assert_buffer_contents<E: AsBufferSend<Raw>, Raw: BufferSendRaw>(list: &BufferVec<E, Raw>, ctx: &mut WindowContext){
         // the test needs to read data back from the buffer
         assert!(list.buffer.usage().contains(BufferUsages::COPY_SRC));
 
@@ -189,7 +203,7 @@ pub(crate) mod tests {
             let found = found.as_ref();
 
             // recompute the data we think should be there
-            let expected: Vec<_> = list.data.iter().map(|e| e.as_raw()).collect();
+            let expected: Vec<Raw> = list.data.iter().map(|e| e.as_raw()).collect();
             let expected = expected.as_buffer_bytes();
 
             // make sure contents matches

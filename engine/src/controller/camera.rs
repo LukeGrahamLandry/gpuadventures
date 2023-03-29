@@ -1,8 +1,8 @@
 use std::f32::consts::FRAC_PI_2;
 use nalgebra::{Matrix4, Perspective3, Point3, Scale3, Vector3};
 use wgpu::VertexAttribute;
+use crate::collections::{AsBufferSend, BufferSendRaw};
 use crate::controller::*;
-use crate::pipeline::{AsBufferSend, BufferSendRaw};
 use crate::window::WindowContext;
 
 impl CameraHandle {

@@ -1,7 +1,7 @@
 use winit::dpi::PhysicalSize;
 use winit::event::{DeviceEvent, ElementState, KeyboardInput, MouseButton, WindowEvent};
+use crate::collections::AsBufferSend;
 use crate::controller::*;
-use crate::pipeline::AsBufferSend;
 use crate::window::WindowContext;
 
 impl dyn CameraController {

@@ -27,11 +27,11 @@ impl App for State {
     fn new(ctx: &mut WindowContext) -> Self {
         let mut renderer = RenderSystem::new(ctx);
         let player_controller = SpectatorCameraController::new(15.0, 0.4);
-        let balls = BallsSystem::new(ctx, &renderer);
-        let boids = BoidsSystem::new(ctx, &renderer, &balls);
+        let balls = BallsSystem::new(ctx, &mut renderer);
+        let boids = BoidsSystem::new(ctx, &mut renderer, &balls);
         let cubes = CubesSystem::new(ctx, &mut renderer);
-        let terrain = TerrainSystem::new(ctx, &renderer);
-        let lights = LightsSystem::new(ctx, &renderer);
+        let terrain = TerrainSystem::new(ctx, &mut renderer);
+        let lights = LightsSystem::new(ctx, &mut renderer);
 
         engine::run_tests(ctx);
 
@@ -59,7 +59,7 @@ impl App for State {
 
     fn update(&mut self, ctx: &mut WindowContext) {
         self.player_controller.update(ctx, &mut self.renderer.camera);
-        self.balls.update(ctx);
+        self.balls.update(ctx, &mut self.renderer);
         self.lights.update(ctx, &mut self.renderer);
         self.cubes.update(&mut self.renderer);
         self.renderer.update(ctx);
@@ -84,7 +84,6 @@ impl App for State {
             self.lights.render(&mut frame);
             self.terrain.render(&mut frame);
             self.boids.render(&mut frame);
-            self.balls.render(&mut frame);
         };
 
         ctx.queue.submit([

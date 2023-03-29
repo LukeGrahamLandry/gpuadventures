@@ -1,11 +1,10 @@
-use std::io::{BufReader, Cursor};
 use std::ops::Range;
-use wgpu::{BindGroup, BindGroupLayout, Buffer, VertexAttribute};
 
-use crate::pipeline::BufferSendRaw;
+use wgpu::{BindGroup, BindGroupLayout, Buffer, BufferSlice, VertexAttribute};
+
+use crate::collections::BufferSendRaw;
 use crate::render::FrameRenderContext;
-use crate::resources::load_string;
-use crate::texture;
+use crate::resources::{MaterialId, ModelId};
 use crate::texture::Texture;
 use crate::window::WindowContext;
 
@@ -14,7 +13,7 @@ pub trait Vertex {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct ModelVertex {
     pub position: [f32; 4],  // 4th is ignored (not even used as w in shader!)
     pub normal: [f32; 4],    // ^ im just afraid of 3s messing with alignment
@@ -22,8 +21,7 @@ pub struct ModelVertex {
 }
 
 pub struct Model {
-    pub meshes: Vec<Mesh>,
-    pub materials: Vec<Material>,
+    pub meshes: Vec<Mesh>
 }
 
 pub struct Material {
@@ -37,7 +35,7 @@ pub struct Mesh {
     pub vertex_buffer: wgpu::Buffer,
     pub index_buffer: wgpu::Buffer,
     pub num_elements: u32,
-    pub material: usize,
+    pub material: MaterialId,
 }
 
 pub struct ModelInstanceGroup {
@@ -47,22 +45,21 @@ pub struct ModelInstanceGroup {
 }
 
 impl<'frame> FrameRenderContext<'frame> {
-    pub fn draw_models(&mut self, models: &'frame ModelInstanceGroup) {
-        self.render_pass.set_vertex_buffer(1, models.instance_buffer.slice(..));
-        self.draw_model(&models.model, models.instance_count);
+    pub fn draw_instanced(&mut self, model_id: ModelId, instance_buffer: BufferSlice<'frame>, instance_count: usize) {
+        self.render_pass.set_vertex_buffer(1, instance_buffer);
+        let model = self.renderer.models.get_model(model_id);
+        self.draw_model(model, instance_count);
     }
 
-    pub fn draw_model_once(&mut self, model: &'frame Model) {
-        self.draw_model(model, 1);
-    }
-
+    /// You need to set_vertex_buffer(instance_buffer) before calling this
     pub fn draw_model(&mut self, model: &'frame Model, instance_count: usize){
         for mesh in &model.meshes {
-            let material = &model.materials[mesh.material];
+            let material = self.renderer.models.get_material(mesh.material);
             self.draw_mesh(mesh, material, 0..instance_count as _);
         }
     }
 
+    /// You need to set_vertex_buffer(instance_buffer) before calling this
     pub fn draw_mesh(&mut self, mesh: &'frame Mesh, material: &'frame Material, instances: Range<u32>){
         self.render_pass.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
         self.render_pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
@@ -74,79 +71,6 @@ impl<'frame> FrameRenderContext<'frame> {
 }
 
 impl WindowContext {
-    pub fn load_model(&mut self, obj_file_name: &str, dir: &str, layout: &BindGroupLayout) -> Model {
-        let obj_text = load_string(obj_file_name, dir);
-        let obj_cursor = Cursor::new(obj_text);
-        let mut obj_reader = BufReader::new(obj_cursor);
-
-        let (models, obj_materials) = tobj::load_obj_buf(
-            &mut obj_reader,
-            &tobj::LoadOptions {
-                triangulate: true,
-                single_index: true,
-                ..Default::default()
-            },
-            |p| {
-                let mat_text = load_string(p.file_name().unwrap().to_os_string().into_string().unwrap().as_str(), dir);
-                tobj::load_mtl_buf(&mut BufReader::new(Cursor::new(mat_text)))
-            },
-        ).unwrap();
-
-        let mut materials = Vec::new();
-        for m in obj_materials.unwrap() {
-            let diffuse_texture = texture::Texture::from_file(&self.device, &self.queue, &m.diffuse_texture, dir);
-
-            // this puts the actual data we care about in the right shape to give the shader
-            let bind_group = self.bind_group_texture(layout, &diffuse_texture);
-
-            materials.push(Material {
-                name: m.name,
-                diffuse_texture,
-                bind_group,
-            })
-        }
-
-        let meshes = models
-            .into_iter()
-            .map(|m| {
-                let vertices = (0..m.mesh.positions.len() / 3)
-                    .map(|i| ModelVertex {
-                        position: [
-                            m.mesh.positions[i * 3],
-                            m.mesh.positions[i * 3 + 1],
-                            m.mesh.positions[i * 3 + 2],
-                            0.0
-                        ],
-                        tex_coords: if i < m.mesh.texcoords.len() { [m.mesh.texcoords[i * 2], m.mesh.texcoords[i * 2 + 1]] } else { [0.0, 0.0] },
-                        normal: [
-                            m.mesh.normals[i * 3],
-                            m.mesh.normals[i * 3 + 1],
-                            m.mesh.normals[i * 3 + 2],
-                            0.0
-                        ],
-                    })
-                    .collect::<Vec<_>>();
-
-                let vertex_buffer = self.buffer_init(
-                    obj_file_name, &vertices, wgpu::BufferUsages::VERTEX
-                );
-                let index_buffer = self.buffer_init(
-                    obj_file_name, &m.mesh.indices, wgpu::BufferUsages::INDEX
-                );
-
-                Mesh {
-                    name: obj_file_name.to_string(),
-                    vertex_buffer,
-                    index_buffer,
-                    num_elements: m.mesh.indices.len() as u32,
-                    material: m.mesh.material_id.unwrap_or(0),
-                }
-            })
-            .collect::<Vec<_>>();
-
-        Model { meshes, materials }
-    }
-
     pub fn bind_group_texture(&self, layout: &BindGroupLayout, texture: &Texture) -> BindGroup {
         self.bind_group("texture", layout, &[
             wgpu::BindingResource::TextureView(&texture.view),

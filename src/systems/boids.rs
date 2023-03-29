@@ -1,14 +1,15 @@
 use wgpu::{BindGroup, Buffer, CommandBuffer, ComputePipeline, RenderPipeline};
 
-use engine::model::{Model, ModelVertex};
-use engine::pipeline::BufferSendRaw;
+use engine::collections::BufferSendRaw;
+use engine::model::ModelVertex;
 use engine::render::{FrameRenderContext, RenderSystem};
+use engine::resources::ModelId;
 use engine::window::WindowContext;
 
 use crate::systems::balls::BallsSystem;
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 struct Boid {
     position: [f32; 4],
     velocity: [f32; 4]
@@ -19,8 +20,8 @@ impl BufferSendRaw for Boid {
 }
 
 pub(crate) struct BoidsSystem {
-    boid_model: Model,
-    boids_buffers: [Buffer; 3],
+    model: ModelId,
+    boids_buffers: [Buffer; 2],
     boids_render_pipeline: RenderPipeline,
     boids_bind_group: BindGroup,
     boids_compute_pipeline: ComputePipeline,
@@ -28,8 +29,8 @@ pub(crate) struct BoidsSystem {
 }
 
 impl BoidsSystem {
-    pub(crate) fn new(ctx: &mut WindowContext, renderer: &RenderSystem, balls: &BallsSystem) -> Self {
-        let boid_model = ctx.load_model("teapot.obj", env!("OUT_DIR"), &renderer.texture_bind_group_layout);
+    pub(crate) fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem, balls: &BallsSystem) -> Self {
+        let model = renderer.load_model(ctx, "teapot.obj", env!("OUT_DIR"));
 
         let boids_bind_group_layout = ctx.bind_group_layout_buffer("boids", &[
             (wgpu::ShaderStages::COMPUTE, wgpu::BufferBindingType::Storage { read_only: true }),
@@ -55,11 +56,7 @@ impl BoidsSystem {
             ctx.buffer_init(
                 "boids two", &boids,
                 wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::VERTEX,
-            ),
-            ctx.buffer_init(
-                "boids three", &boids,
-                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            ),
+            )
         ];
 
         let boids_render_pipeline = ctx.render_pipeline(
@@ -69,7 +66,7 @@ impl BoidsSystem {
         let boids_bind_group = ctx.bind_group("boids", &boids_bind_group_layout, &[
             boids_buffers[0].as_entire_binding(),
             boids_buffers[1].as_entire_binding(),
-            balls.balls_buffer.as_entire_binding()
+            balls.balls.as_entire_binding()  // would have to remake if ever pushed to balls
         ]);
 
         let boids_compute_pipeline = ctx.compute_pipeline(
@@ -79,7 +76,7 @@ impl BoidsSystem {
         );
 
         BoidsSystem {
-            boid_model,
+            model,
             boids_buffers,
             boids_render_pipeline,
             boids_bind_group,
@@ -111,7 +108,6 @@ impl BoidsSystem {
 
     pub(crate) fn render<'f>(&'f mut self, frame: &mut FrameRenderContext<'f>) {
         frame.render_pass.set_pipeline(&self.boids_render_pipeline);
-        frame.render_pass.set_vertex_buffer(1, self.boids_buffers[1].slice(..));
-        frame.draw_model(&self.boid_model, self.boids_count);
+        frame.draw_instanced(self.model, self.boids_buffers[1].slice(..), self.boids_count);
     }
 }

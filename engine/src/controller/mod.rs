@@ -39,7 +39,7 @@ pub struct CameraPerspective {
 
 /// Raw form of a CameraPerspective to be sent to the GPU.
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct RawCamera {
     view_proj: [[f32; 4]; 4],
     view_pos: [f32; 4]

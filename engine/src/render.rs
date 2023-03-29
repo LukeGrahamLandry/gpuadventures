@@ -1,12 +1,12 @@
-use nalgebra::{Matrix, Matrix4, Vector4};
+use nalgebra::{Matrix4, Vector4};
 use wgpu::{BindGroup, BindGroupLayout, Buffer, PipelineLayout, RenderPass, RenderPipeline};
 use winit::dpi::PhysicalSize;
-use crate::collections::{AsRawData, RawData};
 
+use crate::collections::{AsBufferSend, BufferSendRaw};
 use crate::controller::CameraHandle;
 use crate::model::ModelVertex;
 use crate::objects::WorldObjectSystem;
-use crate::pipeline::{AsBufferSend, BufferSendRaw};
+use crate::resources::{ModelId, ResourceLoader};
 use crate::texture::Texture;
 use crate::window::WindowContext;
 
@@ -41,9 +41,6 @@ impl Default for Instance {
     }
 }
 
-impl RawData for InstanceRaw {}
-impl AsRawData<InstanceRaw> for Instance {}
-
 impl BufferSendRaw for InstanceRaw {
     const ATTRIBS: Option<&'static [wgpu::VertexAttribute]> = Some(
         &wgpu::vertex_attr_array![5 => Float32x4, 6 => Float32x4, 7 => Float32x4, 8 => Float32x4]);
@@ -59,7 +56,7 @@ impl AsBufferSend<InstanceRaw> for Instance {
 }
 
 #[repr(C)]
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone, Debug, Default)]
 pub struct PointLight {
     pub position: [f32; 4],
     pub colour: [f32; 4]
@@ -73,14 +70,14 @@ impl BufferSendRaw for PointLight {
 pub struct RenderSystem {
     pub camera: CameraHandle,
     pub lights_bind_group_layout: BindGroupLayout,
-    pub texture_bind_group_layout: BindGroupLayout,
     pub lights: Vec<PointLight>,
     pub lights_buffer: Buffer,
     pub lights_bind_group: BindGroup,
     pub render_pipeline_layout: PipelineLayout,
     pub depth_texture: Texture,
     pub render_pipeline: RenderPipeline,
-    pub objects: WorldObjectSystem
+    pub objects: WorldObjectSystem,
+    pub models: ResourceLoader
 }
 
 impl RenderSystem {
@@ -119,14 +116,14 @@ impl RenderSystem {
         RenderSystem {
             camera,
             lights_bind_group_layout,
-            texture_bind_group_layout,
             lights,
             lights_buffer,
             lights_bind_group,
             render_pipeline_layout,
             depth_texture,
             render_pipeline,
-            objects: WorldObjectSystem::new()
+            objects: WorldObjectSystem::new(),
+            models: ResourceLoader::new(texture_bind_group_layout),
         }
     }
 
@@ -145,6 +142,13 @@ impl RenderSystem {
         }
     }
 
+    pub fn load_model(&mut self, ctx: &mut WindowContext, obj_file_name: &str, dir: &str) -> ModelId {
+        self.models.load_model(ctx, obj_file_name, dir)
+    }
+
+    pub fn texture_bind_group_layout(&self) -> &BindGroupLayout {
+        &self.models.texture_bind_group_layout
+    }
 }
 
 pub struct FrameRenderContext<'frame> {

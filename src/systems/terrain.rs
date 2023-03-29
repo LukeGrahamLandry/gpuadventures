@@ -2,11 +2,11 @@ use nalgebra::{Matrix4, Vector2, Vector4};
 use noise::{NoiseFn, Perlin};
 use wgpu::Buffer;
 
-use engine::model::{Material, Mesh, Model, ModelVertex};
-use engine::pipeline::AsBufferSend;
+use engine::model::{Mesh, Model, ModelVertex};
 use engine::render::{FrameRenderContext, Instance, RenderSystem};
-use engine::texture;
 use engine::window::{WindowContext};
+use engine::collections::AsBufferSend;
+use engine::resources::MaterialId;
 
 pub(crate) struct Chunk {
     pub(crate) pos: Vector2<i32>,
@@ -108,22 +108,14 @@ pub(crate) struct TerrainSystem {
 }
 
 impl TerrainSystem {
-    pub(crate) fn new(ctx: &mut WindowContext, renderer: &RenderSystem) -> Self {
+    pub(crate) fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem) -> Self {
         let chunk = Chunk::new(Vector2::new(100, 0));
-        let chunk_mesh = TerrainSystem::bake_chunk_model(ctx, &chunk);
+        let material = renderer.models.load_texture(ctx, "happy_little_tree.png", env!("OUT_DIR"));
+        let chunk_mesh = TerrainSystem::bake_chunk_model(ctx, &chunk, material);
 
-        let chunk_texture = texture::Texture::from_file(&ctx.device, &ctx.queue, "happy_little_tree.png", env!("OUT_DIR"));
-        let chunk_bind_group = ctx.bind_group_texture(&renderer.texture_bind_group_layout, &chunk_texture);
-
+        // if i ever want to change these, would be bad to put it in the ResourceLoader cause then i could never drop it
         let chunk_model = Model {
-            meshes: vec![chunk_mesh],
-            materials: vec![
-                Material {
-                    name: "chunk".to_string(),
-                    diffuse_texture: chunk_texture,
-                    bind_group: chunk_bind_group,
-                }
-            ],
+            meshes: vec![chunk_mesh]
         };
 
         let chunk_instance_buffer = ctx.buffer_init(
@@ -145,10 +137,10 @@ impl TerrainSystem {
     pub(crate) fn render<'f>(&'f mut self, frame: &mut FrameRenderContext<'f>) {
         frame.render_pass.set_pipeline(&frame.renderer.render_pipeline);
         frame.render_pass.set_vertex_buffer(1, self.chunk_instance_buffer.slice(..));
-        frame.draw_model_once(&self.chunk_model);
+        frame.draw_model(&self.chunk_model, 1);
     }
 
-    pub(crate) fn bake_chunk_model(ctx: &WindowContext, chunk: &Chunk) -> Mesh {
+    pub(crate) fn bake_chunk_model(ctx: &WindowContext, chunk: &Chunk, material: MaterialId) -> Mesh {
         let (vertices, indices) = chunk.points.generate_mesh_data();
 
         let vertex_buffer = ctx.buffer_init(
@@ -163,7 +155,7 @@ impl TerrainSystem {
             vertex_buffer,
             index_buffer,
             num_elements: indices.len() as u32,
-            material: 0,
+            material,
         }
     }
 }

@@ -2,14 +2,14 @@ use crate::texture;
 use crate::window::WindowContext;
 use wgpu::*;
 use wgpu::util::DeviceExt;
-use std::mem;
+use crate::collections::AsBufferBytes;
 
 impl WindowContext {
-    pub fn write_buffer<T>(&self, buffer: &Buffer, data: &T) where T: BufferSendRaw {
+    pub fn write_buffer(&self, buffer: &Buffer, data: &impl AsBufferBytes) {
         self.queue.write_buffer(buffer, 0, data.as_buffer_bytes());
     }
 
-    pub fn buffer_init<R>(&self, label: &str, data: &R, usage: BufferUsages) -> Buffer where R: BufferSendRaw {
+    pub fn buffer_init(&self, label: &str, data: &impl AsBufferBytes, usage: BufferUsages) -> Buffer {
         self.device.create_buffer_init(
             &util::BufferInitDescriptor {
                 label: Some(&*concat(label, "Buffer")),
@@ -184,82 +184,6 @@ impl WindowContext {
                 stencil_ops: None,
             }),
         })
-    }
-}
-
-/// Marker for a type that transmute_to_bytes can directly called on and be sent to the gpu in a buffer.
-/// Must be a repr(C) struct, already in the order expected by the shader, with no pointers.
-pub trait BufferSendRaw: Sized + 'static {
-    fn as_buffer_bytes(&self) -> &[u8] {
-        ref_to_bytes(self)
-    }
-
-    // TODO: i should be able to make this derivable and get the types that way.
-    //       and take a shader location for the VertexAttribute so you can use the same struct in different pipelines.
-    //       even generate the wgsl struct with a macro?
-    const ATTRIBS: Option<&'static [VertexAttribute]>;
-
-    fn desc<'a>(step: VertexStepMode) -> VertexBufferLayout<'a> {
-        match Self::ATTRIBS {
-            None => {
-                panic!("Cannot create VertexBufferLayout when BufferSendRaw::ATTRIBS is None");
-            }
-            Some(attributes) => {
-                VertexBufferLayout {
-                    array_stride: mem::size_of::<Self>() as BufferAddress,
-                    step_mode: step,
-                    attributes
-                }
-            }
-        }
-    }
-
-    fn desc_inst<'a>() -> VertexBufferLayout<'a> {
-        Self::desc(VertexStepMode::Instance)
-    }
-
-    fn desc_vert<'a>() -> VertexBufferLayout<'a> {
-        Self::desc(VertexStepMode::Vertex)
-    }
-}
-
-pub trait AsBufferSend<T: BufferSendRaw> {
-    fn as_raw(&self) -> T;
-}
-
-impl<T, R> AsBufferSend<Vec<R>> for Vec<T> where T: AsBufferSend<R>, R: BufferSendRaw {
-    // dont convert to raw bytes boxed slice then put those in a vec then try to convert that whole thing to raw bytes.
-    // that makes sense, boxed slices are pointers, not inlined into the vec
-    fn as_raw(&self) -> Vec<R> {
-        self.iter().map(|obj| obj.as_raw()).collect()
-    }
-}
-
-// T: !Vec<_> (nested = crash)
-impl<T> BufferSendRaw for Vec<T> where T: BufferSendRaw {
-    fn as_buffer_bytes(&self) -> &[u8] {
-        slice_to_bytes(self.as_slice())
-    }
-
-    // can be used for storage buffers but not vertex buffers
-    const ATTRIBS: Option<&'static [VertexAttribute]> = None;
-}
-
-fn slice_to_bytes<T: Sized + BufferSendRaw>(p: &[T]) -> &[u8] {
-    unsafe {
-        core::slice::from_raw_parts(
-            (p as *const [T]) as *const u8,
-            core::mem::size_of::<T>() * p.len(),
-        )
-    }
-}
-
-fn ref_to_bytes<T: Sized + BufferSendRaw>(p: &T) -> &[u8] {
-    unsafe {
-        core::slice::from_raw_parts(
-            (p as *const T) as *const u8,
-            core::mem::size_of::<T>(),
-        )
     }
 }
 

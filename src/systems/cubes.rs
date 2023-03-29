@@ -1,6 +1,7 @@
+use std::f32::consts::FRAC_PI_4;
 use nalgebra::{Unit, UnitQuaternion, Vector3};
 
-use engine::objects::{ObjectInstanceId, ObjectTypeId};
+use engine::objects::{ObjectInstanceId};
 use engine::render::{Instance, RenderSystem};
 use engine::window::WindowContext;
 
@@ -8,43 +9,34 @@ pub(crate) struct CubesSystem {
     instances: Vec<ObjectInstanceId>
 }
 
-const NUM_INSTANCES_PER_ROW: u32 = 10;
-const SPACE_BETWEEN: f32 = 5.0;
-
 impl CubesSystem {
     pub(crate) fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem) -> Self {
-        let model = ctx.load_model("cube.obj", env!("OUT_DIR"), &renderer.texture_bind_group_layout);
-        let model = renderer.objects.add_model(ctx, model);
+        let model = renderer.load_model(ctx, "cube.obj", env!("OUT_DIR"));
 
-        let instances = (0..NUM_INSTANCES_PER_ROW).flat_map(|z| {
-            (0..NUM_INSTANCES_PER_ROW).map(move |x| {
-                let x = SPACE_BETWEEN * (x as f32 - NUM_INSTANCES_PER_ROW as f32 / 2.0);
-                let z = SPACE_BETWEEN * (z as f32 - NUM_INSTANCES_PER_ROW as f32 / 2.0);
+        let gap = 5.0;
+        let count = 10;
+        let mut instances = Vec::with_capacity(count * count);
+        for z in 0..count {
+            for x in 0..count {
+                let x = gap * (x as f32 - count as f32 / 2.0);
+                let z = gap * (z as f32 - count as f32 / 2.0);
                 let y = 0.0;
 
-                let position: Vector3<f32> = Vector3::new(x, y,  z);
+                let position: Vector3<f32> = Vector3::new(x, y, z);
+                let rotation = UnitQuaternion::from_axis_angle(&Unit::new_normalize(position), FRAC_PI_4);
 
-                let rotation = if position.norm() == 0.0 {
-                    // this is needed so an object at (0, 0, 0) won't get scaled to zero
-                    // as Quaternions can effect scale if they're not created correctly
-                    UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 0.0, 1.0)), 0.0)
-                } else {
-                    UnitQuaternion::from_axis_angle(&Unit::new_normalize(position), (45.0_f32).to_radians())
-                };
-
-                Instance {
+                let inst = Instance {
                     position: position.to_homogeneous(),
                     rotation: rotation.to_homogeneous(),
                     scale: 1.0
-                }
-            })
-        }).map(|inst| {
-            renderer.objects.add_instance(model, inst)
-        }).collect::<Vec<_>>();
+                };
 
+                instances.push(renderer.objects.add_instance(ctx, model, inst));
+            }
+        }
 
         CubesSystem {
-            instances,
+            instances
         }
     }
 
