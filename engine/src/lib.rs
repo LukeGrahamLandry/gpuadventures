@@ -9,5 +9,5 @@ pub mod objects;
 pub mod collections;
 
 pub fn run_tests(ctx: &mut window::WindowContext) {
-    collections::buffer_vec::tests::repeatedly_push_buffer_array(ctx);
+    collections::buffer_vec::tests::buffer_array_push_remove_set(ctx);
 }

@@ -53,7 +53,7 @@ impl WorldObjectSystem {
             buffer: ModelInstanceGroup {
                 model,
                 instance_count: 0,
-                instance_buffer: ctx.buffer_init("first objects", &InstanceRaw::new(), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
+                instance_buffer: ctx.buffer_init("first objects", &InstanceRaw::default(), wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST),
             },
             buffer_capacity: 1,
             not_dirty: Default::default(),
@@ -187,7 +187,7 @@ impl ObjectInstances {
 
     /// Creates a new larger buffer and writes everything from self.raw_data
     fn resize_buffer(&mut self, ctx: &WindowContext, additional_space: usize) {
-        let mut empty_half: Vec<InstanceRaw> = (0..additional_space).map(|_| InstanceRaw::new()).collect();
+        let mut empty_half: Vec<InstanceRaw> = (0..additional_space).map(|_| InstanceRaw::default()).collect();
         let mut initial_contents = self.raw_data.clone();
         initial_contents.append(&mut empty_half);
         let new_buffer = ctx.buffer_init("objects", &initial_contents, self.buffer.instance_buffer.usage());

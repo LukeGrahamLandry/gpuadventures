@@ -1,4 +1,4 @@
-use nalgebra::{Matrix4, Vector4};
+use nalgebra::{Matrix, Matrix4, Vector4};
 use wgpu::{BindGroup, BindGroupLayout, Buffer, PipelineLayout, RenderPass, RenderPipeline};
 use winit::dpi::PhysicalSize;
 use crate::collections::{AsRawData, RawData};
@@ -23,18 +23,21 @@ pub struct InstanceRaw {
     pub transform: [[f32; 4]; 4],
 }
 
-impl InstanceRaw {
-    pub(crate) fn new() -> InstanceRaw {
+impl Default for InstanceRaw {
+    fn default() -> Self {
         InstanceRaw {
             transform: Matrix4::identity().into()
         }
     }
 }
 
-
-impl Default for InstanceRaw {
+impl Default for Instance {
     fn default() -> Self {
-        Self::new()
+        Instance {
+            position: Vector4::new(0.0, 0.0, 0.0, 1.0),
+            rotation: Matrix4::identity(),
+            scale: 1.0,
+        }
     }
 }
 
