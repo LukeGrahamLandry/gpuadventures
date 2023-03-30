@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use nalgebra::{Point4, Vector4};
 use winit::event::{KeyboardInput, VirtualKeyCode, WindowEvent};
 use engine::collections::buffer_vec::BufferVec;
@@ -45,15 +46,15 @@ pub(crate) struct BallsSystem {
 }
 
 impl BallsSystem {
-    pub fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem) -> Self {
+    pub fn new(ctx: Rc<WindowContext>, renderer: &mut RenderSystem) -> Self {
         let balls = vec![Ball::default(); 50];
         let balls = BufferVec::new(ctx, balls, wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST);
 
-        let model = renderer.load_model(ctx, "cube.obj", env!("OUT_DIR"));
+        let model = renderer.load_model("cube.obj", env!("OUT_DIR"));
 
         let mut ball_models = vec![];
         for _ in 0..balls.len() {
-            ball_models.push(renderer.objects.add_instance(ctx, model, Instance::default()));
+            ball_models.push(renderer.objects.add_instance(model, Instance::default()));
         }
 
         BallsSystem {
@@ -62,7 +63,7 @@ impl BallsSystem {
         }
     }
 
-    pub fn handle_window_event(&mut self, ctx: &mut WindowContext, camera: &CameraPerspective, event: &WindowEvent) -> bool {
+    pub fn handle_window_event(&mut self, camera: &CameraPerspective, event: &WindowEvent) -> bool {
         let my_pos = camera.position().to_homogeneous();
         let facing = camera.facing().normalize();
 
@@ -93,7 +94,7 @@ impl BallsSystem {
         false
     }
 
-    pub fn update(&mut self, ctx: &mut WindowContext, renderer: &mut RenderSystem) {
+    pub fn update(&mut self, renderer: &mut RenderSystem) {
         for i in 0..self.balls.len() {
             let id = self.ball_models[i];
             self.balls.modify(i, |ball| {

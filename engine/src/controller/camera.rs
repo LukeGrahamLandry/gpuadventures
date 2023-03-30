@@ -6,13 +6,13 @@ use crate::controller::*;
 use crate::window::WindowContext;
 
 impl CameraHandle {
-    pub fn new(ctx: &mut WindowContext) -> CameraHandle {
+    pub fn new(ctx: &WindowContext) -> CameraHandle {
         let camera_bind_group_layout = ctx.bind_group_layout_buffer("Camera", &[
             (wgpu::ShaderStages::VERTEX_FRAGMENT, wgpu::BufferBindingType::Uniform)
         ]);
 
         let mut camera = CameraPerspective::new();
-        camera.resize(ctx.size.width, ctx.size.height);
+        camera.resize(ctx.size.borrow().width, ctx.size.borrow().height);
 
         let camera_buffer = ctx.buffer_init(
             "Camera", &camera.as_raw(),

@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use nalgebra::{Matrix4, Vector4};
 use wgpu::{BindGroup, BindGroupLayout, PipelineLayout, RenderPass, RenderPipeline};
 use winit::dpi::PhysicalSize;
@@ -70,6 +71,7 @@ impl BufferSendRaw for PointLight {
 }
 
 pub struct RenderSystem {
+    ctx: Rc<WindowContext>,
     pub camera: CameraHandle,
     pub lights_bind_group_layout: BindGroupLayout,
     pub lights: BufferVec<PointLight, PointLight>,
@@ -82,7 +84,7 @@ pub struct RenderSystem {
 }
 
 impl RenderSystem {
-    pub fn new(ctx: &mut WindowContext) -> Self {
+    pub fn new(ctx: Rc<WindowContext>) -> Self {
         let texture_bind_group_layout = ctx.bind_group_layout_texture();
 
         let lights_bind_group_layout = ctx.bind_group_layout_buffer("lights", &[
@@ -91,13 +93,13 @@ impl RenderSystem {
 
         let lights = vec![PointLight { position: [3.0, 2.0, 3.0, 1.0], colour: [1.0, 1.0, 1.0, 0.0] }];
         let usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX;
-        let lights = BufferVec::new(ctx, lights, usage);
+        let lights = BufferVec::new(ctx.clone(), lights, usage);
 
         let lights_bind_group = ctx.bind_group("lights", &lights_bind_group_layout, &[
             lights.as_entire_binding()
         ]);
 
-        let camera = CameraHandle::new(ctx);
+        let camera = CameraHandle::new(&ctx);
 
         let render_pipeline_layout = ctx.pipeline_layout(&[
             &texture_bind_group_layout,
@@ -105,7 +107,7 @@ impl RenderSystem {
             &lights_bind_group_layout,
         ]);
 
-        let depth_texture = Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
+        let depth_texture = Texture::create_depth_texture(&ctx.device, &ctx.config.borrow(), "depth_texture");
 
         let render_pipeline = ctx.render_pipeline(
             "main", &render_pipeline_layout, &[ModelVertex::desc_vert(), InstanceRaw::desc_inst()], include_str!("shaders/shader.wgsl")
@@ -119,8 +121,9 @@ impl RenderSystem {
             render_pipeline_layout,
             depth_texture,
             render_pipeline,
-            objects: WorldObjectSystem::new(),
-            models: ResourceLoader::new(texture_bind_group_layout),
+            objects: WorldObjectSystem::new(ctx.clone()),
+            models: ResourceLoader::new(ctx.clone(), texture_bind_group_layout),
+            ctx
         }
     }
 
@@ -128,20 +131,21 @@ impl RenderSystem {
         self.objects.render(frame);
     }
 
-    pub fn update(&mut self, ctx: &mut WindowContext) {
-        self.objects.update(ctx);
-        self.lights.update(ctx);
+    pub fn update(&mut self) {
+        self.objects.update();
+        // TODO: update lights bind group here if i ever add lights
+        self.lights.update();
     }
 
-    pub fn resize(&mut self, ctx: &mut WindowContext, new_size: &PhysicalSize<u32>) {
-        if ctx.resize(new_size) {
-            self.depth_texture = Texture::create_depth_texture(&ctx.device, &ctx.config, "depth_texture");
+    pub fn resize(&mut self, new_size: &PhysicalSize<u32>) {
+        if self.ctx.resize(new_size) {
+            self.depth_texture = Texture::create_depth_texture(&self.ctx.device, &self.ctx.config.borrow(), "depth_texture");
             self.camera.camera.resize(new_size.width, new_size.height);
         }
     }
 
-    pub fn load_model(&mut self, ctx: &mut WindowContext, obj_file_name: &str, dir: &str) -> ModelId {
-        self.models.load_model(ctx, obj_file_name, dir)
+    pub fn load_model(&mut self, obj_file_name: &str, dir: &str) -> ModelId {
+        self.models.load_model(obj_file_name, dir)
     }
 
     pub fn texture_bind_group_layout(&self) -> &BindGroupLayout {

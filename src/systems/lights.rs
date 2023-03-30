@@ -13,8 +13,8 @@ pub(crate) struct LightsSystem {
 }
 
 impl LightsSystem {
-    pub(crate) fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem) -> Self {
-        let model = renderer.load_model(ctx, "cube.obj", env!("OUT_DIR"));
+    pub(crate) fn new(ctx: &WindowContext, renderer: &mut RenderSystem) -> Self {
+        let model = renderer.load_model("cube.obj", env!("OUT_DIR"));
 
         let light_render_pipeline = ctx.render_pipeline(
             "light",
@@ -28,7 +28,7 @@ impl LightsSystem {
         }
     }
 
-    pub(crate) fn update(&self, ctx: &mut WindowContext, renderer: &mut RenderSystem) {
+    pub(crate) fn update(&self, renderer: &mut RenderSystem) {
         let up = Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0));
         let one_degree = UnitQuaternion::from_axis_angle(&up, 1.0_f32.to_radians());
         renderer.lights.modify(0, |light| {

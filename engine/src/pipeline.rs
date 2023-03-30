@@ -119,7 +119,7 @@ impl WindowContext {
                 module: &shader,
                 entry_point: "fs_main",
                 targets: &[Some(ColorTargetState {
-                    format: self.config.format,
+                    format: self.config.borrow().format,
                     blend: Some(BlendState::REPLACE),
                     write_mask: ColorWrites::ALL,
                 })],

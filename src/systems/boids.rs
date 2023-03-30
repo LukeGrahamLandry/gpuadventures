@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use wgpu::{BindGroup, Buffer, CommandBuffer, ComputePipeline, RenderPipeline};
 
 use engine::collections::BufferSendRaw;
@@ -20,6 +21,7 @@ impl BufferSendRaw for Boid {
 }
 
 pub(crate) struct BoidsSystem {
+    ctx: Rc<WindowContext>,
     model: ModelId,
     boids_buffers: [Buffer; 2],
     boids_render_pipeline: RenderPipeline,
@@ -29,8 +31,8 @@ pub(crate) struct BoidsSystem {
 }
 
 impl BoidsSystem {
-    pub(crate) fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem, balls: &BallsSystem) -> Self {
-        let model = renderer.load_model(ctx, "teapot.obj", env!("OUT_DIR"));
+    pub(crate) fn new(ctx: Rc<WindowContext>, renderer: &mut RenderSystem, balls: &BallsSystem) -> Self {
+        let model = renderer.load_model(&"teapot.obj", env!("OUT_DIR"));
 
         let boids_bind_group_layout = ctx.bind_group_layout_buffer("boids", &[
             (wgpu::ShaderStages::COMPUTE, wgpu::BufferBindingType::Storage { read_only: true }),
@@ -76,6 +78,7 @@ impl BoidsSystem {
         );
 
         BoidsSystem {
+            ctx,
             model,
             boids_buffers,
             boids_render_pipeline,
@@ -85,8 +88,8 @@ impl BoidsSystem {
         }
     }
 
-    pub(crate) fn update(&mut self, ctx: &WindowContext) -> CommandBuffer {
-        let mut encoder = ctx.command_encoder("boids update");
+    pub(crate) fn update(&mut self) -> CommandBuffer {
+        let mut encoder = self.ctx.command_encoder("boids update");
 
         {
             let mut compute_pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {

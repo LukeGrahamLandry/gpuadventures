@@ -108,9 +108,9 @@ pub(crate) struct TerrainSystem {
 }
 
 impl TerrainSystem {
-    pub(crate) fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem) -> Self {
+    pub(crate) fn new(ctx: &WindowContext, renderer: &mut RenderSystem) -> Self {
         let chunk = Chunk::new(Vector2::new(100, 0));
-        let material = renderer.models.load_texture(ctx, "happy_little_tree.png", env!("OUT_DIR"));
+        let material = renderer.models.load_texture("happy_little_tree.png", env!("OUT_DIR"));
         let chunk_mesh = TerrainSystem::bake_chunk_model(ctx, &chunk, material);
 
         // if i ever want to change these, would be bad to put it in the ResourceLoader cause then i could never drop it

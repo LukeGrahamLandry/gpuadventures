@@ -46,7 +46,7 @@ pub struct ModelInstanceGroup {
 }
 
 impl Model {
-    pub(crate) fn from_file(loader: &mut ResourceLoader, ctx: &mut WindowContext, obj_file_name: &str, dir: &str) -> Model {
+    pub(crate) fn from_file(loader: &mut ResourceLoader, obj_file_name: &str, dir: &str) -> Model {
         let obj_text = load_string(obj_file_name, dir);
         let obj_cursor = Cursor::new(obj_text);
         let mut obj_reader = BufReader::new(obj_cursor);
@@ -94,16 +94,16 @@ impl Model {
                 vertices.push(ModelVertex { position, normal, tex_coords });
             }
 
-            let vertex_buffer = ctx.buffer_init(
+            let vertex_buffer = loader.ctx.buffer_init(
                 obj_file_name, &vertices, wgpu::BufferUsages::VERTEX
             );
-            let index_buffer = ctx.buffer_init(
+            let index_buffer = loader.ctx.buffer_init(
                 obj_file_name, &m.mesh.indices, wgpu::BufferUsages::INDEX
             );
 
             let material = m.mesh.material_id.unwrap_or(0);
             let material = &obj_materials.as_ref().unwrap()[material];
-            let material = loader.load_texture(ctx, &material.diffuse_texture, dir);
+            let material = loader.load_texture(&material.diffuse_texture, dir);
             let mesh = Mesh {
                 name: obj_file_name.to_string(),
                 vertex_buffer,

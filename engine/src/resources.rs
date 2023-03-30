@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::rc::Rc;
 use wgpu::BindGroupLayout;
 use crate::model::{Material, Model};
 use crate::texture::Texture;
@@ -17,6 +18,7 @@ enum ResourceId {
 }
 
 pub struct ResourceLoader {
+    pub(crate) ctx: Rc<WindowContext>,
     pub(crate) texture_bind_group_layout: BindGroupLayout,
     models: HashMap<ModelId, Model>,
     materials: HashMap<MaterialId, Material>,
@@ -24,8 +26,9 @@ pub struct ResourceLoader {
 }
 
 impl ResourceLoader {
-    pub fn new(texture_bind_group_layout: BindGroupLayout) -> ResourceLoader{
+    pub fn new(ctx: Rc<WindowContext>, texture_bind_group_layout: BindGroupLayout) -> ResourceLoader{
         ResourceLoader {
+            ctx,
             texture_bind_group_layout,
             models: Default::default(),
             materials: Default::default(),
@@ -35,12 +38,12 @@ impl ResourceLoader {
 
     /// Loads a model from a .obj file.
     /// Results are cached by filename so it's free to load the same model multiple times.
-    pub fn load_model(&mut self, ctx: &mut WindowContext, obj_file_name: &str, dir: &str) -> ModelId {
+    pub fn load_model(&mut self, obj_file_name: &str, dir: &str) -> ModelId {
         let key = String::from(obj_file_name) + dir;
         let model = self.paths.get(&key);
         match model {
             None => {
-                let model = Model::from_file(self, ctx, obj_file_name, dir);
+                let model = Model::from_file(self, obj_file_name, dir);
                 let id = ModelId(fastrand::u64(0..u64::MAX));
                 self.models.insert(id, model);
                 self.paths.insert(key, ResourceId::Model(id));
@@ -59,13 +62,13 @@ impl ResourceLoader {
 
     /// Loads a texture from an image file.
     /// Results are cached by filename so it's free to load the same texture multiple times.
-    pub fn load_texture(&mut self, ctx: &mut WindowContext, file_name: &str, dir: &str) -> MaterialId {
+    pub fn load_texture(&mut self, file_name: &str, dir: &str) -> MaterialId {
         let key = String::from(file_name) + dir;
         let model = self.paths.get(&key);
         match model {
             None => {
-                let diffuse_texture = Texture::from_file(&ctx.device, &ctx.queue, file_name, dir);
-                let bind_group = ctx.bind_group_texture(&self.texture_bind_group_layout, &diffuse_texture);
+                let diffuse_texture = Texture::from_file(&self.ctx.device, &self.ctx.queue, file_name, dir);
+                let bind_group = self.ctx.bind_group_texture(&self.texture_bind_group_layout, &diffuse_texture);
 
                 let material = Material {
                     name: String::from(file_name),

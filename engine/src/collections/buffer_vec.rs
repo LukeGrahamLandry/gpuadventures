@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::marker::PhantomData;
 use std::mem::size_of;
+use std::rc::Rc;
 
 use wgpu::{BindingResource, Buffer, BufferAddress, BufferBinding, BufferSize, BufferSlice, BufferUsages, CommandEncoderDescriptor, MapMode};
 
@@ -8,6 +9,7 @@ use crate::collections::{AsBufferBytes, AsBufferSend, BufferSendRaw};
 use crate::window::WindowContext;
 
 pub struct BufferVec<E: AsBufferSend<Raw>, Raw: BufferSendRaw> {
+    ctx: Rc<WindowContext>,
     data: Vec<E>,
     buffer: Buffer,
     buffer_capacity: usize,
@@ -26,7 +28,7 @@ pub enum PotentiallyResized {
 }
 
 impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
-    pub fn new(ctx: &WindowContext, data: Vec<E>, usages: BufferUsages) -> BufferVec<E, Raw> {
+    pub fn new(ctx: Rc<WindowContext>, data: Vec<E>, usages: BufferUsages) -> BufferVec<E, Raw> {
         let buffer_capacity = data.len().max(8);
         let extra = buffer_capacity - data.len();
         let initial_data = BufferVec::create_padded_raw_vec(&data, extra);
@@ -37,6 +39,7 @@ impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
         let buffer = ctx.buffer_init("arraylist", &initial_data, usages);
 
         BufferVec {
+            ctx,
             reset_after_index: data.len(),
             data,
             buffer,
@@ -49,10 +52,10 @@ impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
     /// Must be called once every frame.
     /// Calls to (set, modify) are buffered so repeated changed in one frame only copy the last state to the buffer.
     // Doing it this way also means you don't need to pass around a WindowContext for every change.
-    pub fn update(&mut self, ctx: &WindowContext) -> PotentiallyResized {
+    pub fn update(&mut self) -> PotentiallyResized {
         if self.data.len() >= self.buffer_capacity {
             let needed = self.data.len() - self.reset_after_index;
-            self.grow_buffer(ctx, needed.max(self.buffer_capacity));
+            self.grow_buffer(needed.max(self.buffer_capacity));
             return PotentiallyResized::BufferResized
         }
 
@@ -60,14 +63,14 @@ impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
 
         // rewrite anything to the right of reset_after_index
         for i in self.reset_after_index..self.data.len() {
-            self.update_buffer_slot(ctx, i);
+            self.update_buffer_slot(i);
         }
 
         // rewrite any changed slots
         for i in self.dirty.iter() {
             // if its past reset_after_index, we already rewrote it, plus the index might be wrong because of removes
             if *i < self.reset_after_index {
-                self.update_buffer_slot(ctx, *i);
+                self.update_buffer_slot(*i);
             }
         }
 
@@ -82,7 +85,7 @@ impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
     /// You always need to recreate the bind group.
     pub fn as_entire_binding(&self) -> BindingResource {
         debug_assert!(!self.is_empty());
-        debug_assert!(!self.is_dirty());
+        debug_assert!(!self.is_dirty());  // didnt call update
         BindingResource::Buffer(BufferBinding {
             buffer: &self.buffer,
             offset: 0,
@@ -93,7 +96,7 @@ impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
     /// For use as a vertex/index/instance buffer.
     /// Since calling push may recreate the buffer to resize it, you cannot cache this result.
     pub fn buffer_slice(&self) -> BufferSlice {
-        debug_assert!(!self.is_dirty());
+        debug_assert!(!self.is_dirty());  // didnt call update
         let end = (self.len() * size_of::<Raw>()) as BufferAddress;
         self.buffer.slice(0..end)
     }
@@ -148,19 +151,19 @@ impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
         self.data.push(x);
     }
 
-    fn update_buffer_slot(&self, ctx: &WindowContext, i: usize) {
+    fn update_buffer_slot(&self, i: usize) {
         let offset = (i * size_of::<Raw>()) as BufferAddress;
         debug_assert!(offset < self.buffer.size());
-        ctx.queue.write_buffer(&self.buffer, offset, self.data[i].as_raw().as_buffer_bytes());
+        self.ctx.queue.write_buffer(&self.buffer, offset, self.data[i].as_raw().as_buffer_bytes());
     }
 
-    fn grow_buffer(&mut self, ctx: &WindowContext, extra_slots: usize) {
+    fn grow_buffer(&mut self, extra_slots: usize) {
         // seems dumb that im duplicating the data and writing it on the cpu instead of asking the gpu to copy from the old buffer
         let initial_contents = BufferVec::create_padded_raw_vec(&self.data, extra_slots);
         // but that does mean i dont need to worry about updates this frame
         self.dirty.clear();
         self.reset_after_index = self.data.len();
-        let new_buffer = ctx.buffer_init("arraylist", &initial_contents, self.buffer.usage());
+        let new_buffer = self.ctx.buffer_init("arraylist", &initial_contents, self.buffer.usage());
         self.buffer_capacity = initial_contents.len();
         // someone holding on to a bind group directly referencing our buffer after a resize is an error.
         // hopefully explicitly killing it here makes it more likely to crash earlier.
@@ -188,22 +191,22 @@ pub(crate) mod tests {
 
     use super::*;
 
-    pub(crate) fn buffer_array_push_remove_set(ctx: &mut WindowContext) {
+    pub(crate) fn buffer_array_push_remove_set(ctx: Rc<WindowContext>) {
         let mut list: BufferVec<Instance, InstanceRaw> = BufferVec::new(ctx, vec![], BufferUsages::COPY_SRC | BufferUsages::COPY_DST);
 
-        assert_buffer_contents(&mut list, ctx);
+        assert_buffer_contents(&mut list);
         for i in 0..100 {
             let data = Instance {
                 position: Vector4::new(-i as f32, i as f32, Instant::now().elapsed().as_secs_f32().round(), 1.0),
                 ..Default::default()
             };
-            let _ = list.push(data);
-            assert_buffer_contents(&mut list, ctx);
+            list.push(data);
+            assert_buffer_contents(&mut list);
         }
 
         for i in 0..10 {
             list.remove(i * 5);
-            assert_buffer_contents(&mut list, ctx);
+            assert_buffer_contents(&mut list);
         }
 
         for i in 0..10 {
@@ -212,13 +215,13 @@ pub(crate) mod tests {
                 ..Default::default()
             };
             list.set(i * 5, data);
-            assert_buffer_contents(&mut list, ctx);
+            assert_buffer_contents(&mut list);
         }
     }
 
-    fn assert_buffer_contents<E: AsBufferSend<Raw>, Raw: BufferSendRaw>(list: &mut BufferVec<E, Raw>, ctx: &mut WindowContext){
+    fn assert_buffer_contents<E: AsBufferSend<Raw>, Raw: BufferSendRaw>(list: &mut BufferVec<E, Raw>){
         // flush buffered changes
-        let _ = list.update(ctx);
+        let _ = list.update();
 
         // the test needs to read data back from the buffer
         assert!(list.buffer.usage().contains(BufferUsages::COPY_SRC));
@@ -229,18 +232,18 @@ pub(crate) mod tests {
 
         // create a mappable buffer big enough to hold all our data
         let empty = vec![Raw::default(); list.data.len()];
-        let temp_readable = ctx.buffer_init("arraylist", &empty, BufferUsages::COPY_DST | BufferUsages::MAP_READ);
+        let temp_readable = list.ctx.buffer_init("arraylist", &empty, BufferUsages::COPY_DST | BufferUsages::MAP_READ);
         let copy_size = (list.data.len() * size_of::<Raw>()) as BufferAddress;
 
         // copy our data into the new buffer
-        let mut encoder = ctx.device.create_command_encoder(&CommandEncoderDescriptor { label: Some("test buffer array list")});
+        let mut encoder = list.ctx.device.create_command_encoder(&CommandEncoderDescriptor { label: Some("test buffer array list")});
         encoder.copy_buffer_to_buffer(&list.buffer, 0, &temp_readable, 0, copy_size);
-        ctx.queue.submit(std::iter::once(encoder.finish()));
+        list.ctx.queue.submit(std::iter::once(encoder.finish()));
 
         // wait until the new buffer is readable on the cpu
         let temp_view = temp_readable.slice(..);
         temp_view.map_async(MapMode::Read, |_| {});
-        ctx.device.poll(wgpu::Maintain::Wait);
+        list.ctx.device.poll(wgpu::Maintain::Wait);
 
         {
             // get the data out of the buffer
