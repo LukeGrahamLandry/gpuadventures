@@ -44,7 +44,7 @@ impl CubesSystem {
         let frame_rot = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 0.01).to_homogeneous();
         for (i, id) in self.instances.iter().enumerate() {
             if i % 2 == 0 {
-                renderer.objects.update_instance(*id, |inst| {
+                renderer.objects.modify(*id, |inst| {
                     inst.rotation *= frame_rot;
                 });
             }

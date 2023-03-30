@@ -82,11 +82,11 @@ impl BallsSystem {
             ..
         } = event {
             if keycode == &VirtualKeyCode::B {
-                self.balls.set(ctx, 0, new_ball);
+                self.balls.set(0, new_ball);
             }
             if keycode == &VirtualKeyCode::N {
                 new_ball.radius *= -1.0;
-                self.balls.set(ctx, 0, new_ball);
+                self.balls.set(0, new_ball);
             }
         }
 
@@ -96,7 +96,7 @@ impl BallsSystem {
     pub fn update(&mut self, ctx: &mut WindowContext, renderer: &mut RenderSystem) {
         for i in 0..self.balls.len() {
             let id = self.ball_models[i];
-            self.balls.modify(ctx, i, |ball| {
+            self.balls.modify(i, |ball| {
                 if ball.is_active == 0 {
                     return;
                 }
@@ -115,7 +115,7 @@ impl BallsSystem {
                 ball.position = pos.into();
                 ball.velocity = velocity.into();
 
-                renderer.objects.update_instance(id, |b| {
+                renderer.objects.modify(id, |b| {
                     *b = ball.as_instance();
                 })
             });

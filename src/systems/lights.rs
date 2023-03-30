@@ -29,12 +29,14 @@ impl LightsSystem {
     }
 
     pub(crate) fn update(&self, ctx: &mut WindowContext, renderer: &mut RenderSystem) {
-        let old_position: Point4<_> = renderer.lights[0].position.into();
-        let old_position = old_position.xyz();
-        let light_rotation = UnitQuaternion::from_axis_angle(&Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0)), 1.0_f32.to_radians());
-        let new_position = light_rotation * old_position;
-        renderer.lights[0].position = [new_position.x, new_position.y, new_position.z, 0.0];
-        ctx.write_buffer(&renderer.lights_buffer, &renderer.lights);
+        let up = Unit::new_normalize(Vector3::new(0.0, 1.0, 0.0));
+        let one_degree = UnitQuaternion::from_axis_angle(&up, 1.0_f32.to_radians());
+        renderer.lights.modify(0, |light| {
+            let old_position: Point4<_> = light.position.into();
+            let old_position = old_position.xyz();
+            let new_position = one_degree * old_position;
+            light.position = new_position.to_homogeneous().into();
+        });
     }
 
     // not using the normal draw functions cause the light shader has different layout.
@@ -43,7 +45,7 @@ impl LightsSystem {
         frame.render_pass.set_pipeline(&self.light_render_pipeline);
         frame.render_pass.set_vertex_buffer(0, obj_model.meshes[0].vertex_buffer.slice(..));
         frame.render_pass.set_index_buffer(obj_model.meshes[0].index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-        frame.render_pass.set_vertex_buffer(1, frame.renderer.lights_buffer.slice(..));
+        frame.render_pass.set_vertex_buffer(1, frame.renderer.lights.buffer_slice());
         frame.render_pass.set_bind_group(0, &frame.renderer.camera.camera_bind_group, &[]);
         frame.render_pass.draw_indexed(0..obj_model.meshes[0].num_elements, 0, 0..frame.renderer.lights.len() as _);
     }

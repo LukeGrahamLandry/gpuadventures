@@ -135,9 +135,12 @@ impl WindowContext {
         where A: App + 'static, F: FnOnce(&mut WindowContext) -> A
     {
         let (mut ctx, event_loop) = WindowContext::new().await;
+        println!("Initializing...");
+        let start = Instant::now();
         let mut app = constructor(&mut ctx);
         let mut vsync_on = true;
-        println!("start; present_mode={:?}", ctx.config.present_mode);
+        let end = Instant::now();
+        println!("Initialized in {} ms; present_mode={:?}", (end - start).as_millis(), ctx.config.present_mode);
         event_loop.run(move |event, _, control_flow| match event {
             Event::DeviceEvent { ref event, .. } => { app.handle_device_event(&mut ctx, event); }
             Event::WindowEvent {

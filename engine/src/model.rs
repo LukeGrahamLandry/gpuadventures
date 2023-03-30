@@ -1,10 +1,11 @@
+use std::io::{BufReader, Cursor};
 use std::ops::Range;
 
 use wgpu::{BindGroup, BindGroupLayout, Buffer, BufferSlice, VertexAttribute};
 
 use crate::collections::BufferSendRaw;
 use crate::render::FrameRenderContext;
-use crate::resources::{MaterialId, ModelId};
+use crate::resources::{load_string, MaterialId, ModelId, ResourceLoader};
 use crate::texture::Texture;
 use crate::window::WindowContext;
 
@@ -42,6 +43,80 @@ pub struct ModelInstanceGroup {
     pub model: Model,
     pub instance_count: usize,  // just the amount to render. not the total size of buffer if managed by an ObjectInstances
     pub instance_buffer: Buffer
+}
+
+impl Model {
+    pub(crate) fn from_file(loader: &mut ResourceLoader, ctx: &mut WindowContext, obj_file_name: &str, dir: &str) -> Model {
+        let obj_text = load_string(obj_file_name, dir);
+        let obj_cursor = Cursor::new(obj_text);
+        let mut obj_reader = BufReader::new(obj_cursor);
+
+        let (models, obj_materials) = tobj::load_obj_buf(
+            &mut obj_reader,
+            &tobj::LoadOptions {
+                triangulate: true,
+                single_index: true,
+                ..Default::default()
+            },
+            |p| {
+                // TODO: mtl files still loaded multiple times when used from multiple objs
+                let mat_text = load_string(p.to_str().unwrap(), dir);
+                tobj::load_mtl_buf(&mut BufReader::new(Cursor::new(mat_text)))
+            },
+        ).unwrap();
+
+        let mut meshes = vec![];
+
+        for m in models {
+            let vertex_count = m.mesh.positions.len() / 3;
+            let mut vertices = Vec::with_capacity(vertex_count);
+            for i in 0..vertex_count {
+                let normal = [
+                    m.mesh.normals[i * 3],
+                    m.mesh.normals[i * 3 + 1],
+                    m.mesh.normals[i * 3 + 2],
+                    0.0
+                ];
+
+                let position = [
+                    m.mesh.positions[i * 3],
+                    m.mesh.positions[i * 3 + 1],
+                    m.mesh.positions[i * 3 + 2],
+                    0.0
+                ];
+
+                let tex_coords = if i < m.mesh.texcoords.len() {
+                    [m.mesh.texcoords[i * 2], m.mesh.texcoords[i * 2 + 1]]
+                } else {
+                    [0.0, 0.0]
+                };
+
+                vertices.push(ModelVertex { position, normal, tex_coords });
+            }
+
+            let vertex_buffer = ctx.buffer_init(
+                obj_file_name, &vertices, wgpu::BufferUsages::VERTEX
+            );
+            let index_buffer = ctx.buffer_init(
+                obj_file_name, &m.mesh.indices, wgpu::BufferUsages::INDEX
+            );
+
+            let material = m.mesh.material_id.unwrap_or(0);
+            let material = &obj_materials.as_ref().unwrap()[material];
+            let material = loader.load_texture(ctx, &material.diffuse_texture, dir);
+            let mesh = Mesh {
+                name: obj_file_name.to_string(),
+                vertex_buffer,
+                index_buffer,
+                num_elements: m.mesh.indices.len() as u32,
+                material
+            };
+
+            meshes.push(mesh);
+        }
+
+        Model { meshes }
+    }
 }
 
 impl<'frame> FrameRenderContext<'frame> {

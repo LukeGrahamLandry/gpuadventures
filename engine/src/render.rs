@@ -1,8 +1,9 @@
 use nalgebra::{Matrix4, Vector4};
-use wgpu::{BindGroup, BindGroupLayout, Buffer, PipelineLayout, RenderPass, RenderPipeline};
+use wgpu::{BindGroup, BindGroupLayout, PipelineLayout, RenderPass, RenderPipeline};
 use winit::dpi::PhysicalSize;
 
 use crate::collections::{AsBufferSend, BufferSendRaw};
+use crate::collections::buffer_vec::BufferVec;
 use crate::controller::CameraHandle;
 use crate::model::ModelVertex;
 use crate::objects::WorldObjectSystem;
@@ -47,6 +48,7 @@ impl BufferSendRaw for InstanceRaw {
 }
 
 impl AsBufferSend<InstanceRaw> for Instance {
+    // TODO: seems cringe to be doing matrix multiplies on the cpu.
     fn as_raw(&self) -> InstanceRaw {
         let transform = Matrix4::new_translation(&self.position.xyz()) * Matrix4::new_scaling(self.scale) * self.rotation;
         InstanceRaw {
@@ -70,8 +72,7 @@ impl BufferSendRaw for PointLight {
 pub struct RenderSystem {
     pub camera: CameraHandle,
     pub lights_bind_group_layout: BindGroupLayout,
-    pub lights: Vec<PointLight>,
-    pub lights_buffer: Buffer,
+    pub lights: BufferVec<PointLight, PointLight>,
     pub lights_bind_group: BindGroup,
     pub render_pipeline_layout: PipelineLayout,
     pub depth_texture: Texture,
@@ -89,14 +90,11 @@ impl RenderSystem {
         ]);
 
         let lights = vec![PointLight { position: [3.0, 2.0, 3.0, 1.0], colour: [1.0, 1.0, 1.0, 0.0] }];
-
-        let lights_buffer = ctx.buffer_init(
-            "Lights", &lights,
-            wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX
-        );
+        let usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::VERTEX;
+        let lights = BufferVec::new(ctx, lights, usage);
 
         let lights_bind_group = ctx.bind_group("lights", &lights_bind_group_layout, &[
-            lights_buffer.as_entire_binding()
+            lights.as_entire_binding()
         ]);
 
         let camera = CameraHandle::new(ctx);
@@ -117,7 +115,6 @@ impl RenderSystem {
             camera,
             lights_bind_group_layout,
             lights,
-            lights_buffer,
             lights_bind_group,
             render_pipeline_layout,
             depth_texture,
@@ -133,6 +130,7 @@ impl RenderSystem {
 
     pub fn update(&mut self, ctx: &mut WindowContext) {
         self.objects.update(ctx);
+        self.lights.update(ctx);
     }
 
     pub fn resize(&mut self, ctx: &mut WindowContext, new_size: &PhysicalSize<u32>) {
