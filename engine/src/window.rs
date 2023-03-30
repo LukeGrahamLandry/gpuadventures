@@ -1,3 +1,5 @@
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::time::Instant;
 
 use wgpu::PresentMode;
@@ -10,10 +12,10 @@ pub struct WindowContext {
     pub surface: wgpu::Surface,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    pub config: wgpu::SurfaceConfiguration,
-    pub size: PhysicalSize<u32>,
+    pub config: RefCell<wgpu::SurfaceConfiguration>,
+    pub size: RefCell<PhysicalSize<u32>>,
     pub window: Window,
-    pub timer: FrameTimer,
+    pub timer: RefCell<FrameTimer>,
 }
 
 pub struct FrameTimer {
@@ -54,19 +56,19 @@ impl FrameTimer {
 
 // Considered putting an on_exit method but feels more resilient to impl Drop if I ever actually need it.
 pub trait App {
-    fn new(ctx: &mut WindowContext) -> Self;
+    fn new(ctx: Rc<WindowContext>) -> Self;
     /// Return false to catch the event and prevent further handler (ie. make ESC not quit the window)
-    fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool;
+    fn handle_window_event(&mut self, event: &WindowEvent) -> bool;
     // winit::event::WindowEvent::CursorMoved warns against using it for 3D camera control so now we have two event callbacks
-    fn handle_device_event(&mut self, ctx: &mut WindowContext, event: &DeviceEvent);
+    fn handle_device_event(&mut self, event: &DeviceEvent);
     /// Just called before render. But there's a semantic separation and I think it's nice to put it in the same impl block.
-    fn update(&mut self, ctx: &mut WindowContext);
-    fn render(&mut self, ctx: &mut WindowContext) -> Result<(), wgpu::SurfaceError>;
-    fn resize(&mut self, ctx: &mut WindowContext, new_size: PhysicalSize<u32>);
+    fn update(&mut self);
+    fn render(&mut self) -> Result<(), wgpu::SurfaceError>;
+    fn resize(&mut self, new_size: PhysicalSize<u32>);
 }
 
 impl WindowContext {
-    async fn new() -> (WindowContext, EventLoop<()>) {
+    async fn new() -> (Rc<WindowContext>, EventLoop<()>) {
         let event_loop = EventLoop::new();
         let window = WindowBuilder::new().build(&event_loop).unwrap();
         window.set_cursor_grab(CursorGrabMode::Locked).unwrap();
@@ -120,33 +122,33 @@ impl WindowContext {
 
         surface.configure(&device, &config);
 
-        (WindowContext {
+        (Rc::new(WindowContext {
             window,
             surface,
             device,
             queue,
-            config,
-            size,
-            timer: FrameTimer::new()
-        }, event_loop)
+            config: RefCell::new(config),
+            size: RefCell::new(size),
+            timer: RefCell::new(FrameTimer::new())
+        }), event_loop)
     }
 
     pub async fn run<A, F>(constructor: F)
-        where A: App + 'static, F: FnOnce(&mut WindowContext) -> A
+        where A: App + 'static, F: FnOnce(Rc<WindowContext>) -> A
     {
-        let (mut ctx, event_loop) = WindowContext::new().await;
+        let (ctx, event_loop) = WindowContext::new().await;
         println!("Initializing...");
         let start = Instant::now();
-        let mut app = constructor(&mut ctx);
+        let mut app = constructor(ctx.clone());
         let mut vsync_on = true;
         let end = Instant::now();
-        println!("Initialized in {} ms; present_mode={:?}", (end - start).as_millis(), ctx.config.present_mode);
+        println!("Initialized in {} ms; present_mode={:?}", (end - start).as_millis(), ctx.config.borrow().present_mode);
         event_loop.run(move |event, _, control_flow| match event {
-            Event::DeviceEvent { ref event, .. } => { app.handle_device_event(&mut ctx, event); }
+            Event::DeviceEvent { ref event, .. } => { app.handle_device_event(event); }
             Event::WindowEvent {
                 ref event,
                 window_id,
-            } if window_id == ctx.window.id() => if !app.handle_window_event(&mut ctx, event) {
+            } if window_id == ctx.window.id() => if !app.handle_window_event(event) {
                 match event {
                     WindowEvent::CloseRequested
                     | WindowEvent::KeyboardInput {
@@ -159,10 +161,10 @@ impl WindowContext {
                         ..
                     } => *control_flow = ControlFlow::Exit,
                     WindowEvent::Resized(physical_size) => {
-                        app.resize(&mut ctx, *physical_size)
+                        app.resize(*physical_size)
                     }
                     WindowEvent::ScaleFactorChanged { new_inner_size, .. } => {
-                        app.resize(&mut ctx, **new_inner_size)
+                        app.resize(**new_inner_size)
                     }
                     WindowEvent::KeyboardInput {
                         input:
@@ -174,29 +176,27 @@ impl WindowContext {
                         ..
                     } => {
                         vsync_on = !vsync_on;
-                        ctx.config.present_mode = if vsync_on { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
-                        let size = { ctx.size };
+                        ctx.config.borrow_mut().present_mode = if vsync_on { PresentMode::AutoVsync } else { PresentMode::AutoNoVsync };
+                        let size = { *ctx.size.borrow() };
                         ctx.resize(&size);
-                        ctx.timer.reset();
-                        println!("set present_mode={:?}", ctx.config.present_mode);
+                        ctx.timer.borrow_mut().reset();
+                        println!("set present_mode={:?}", ctx.config.borrow().present_mode);
                     }
                     _ => {}
                 }
             },
             Event::RedrawRequested(window_id) if window_id == ctx.window.id() => {
-                app.update(&mut ctx);
-                match app.render(&mut ctx) {
+                app.update();
+                match app.render() {
                     Ok(_) => {}
                     Err(wgpu::SurfaceError::Lost) => {
-                        let size = {
-                            ctx.size
-                        };
-                        app.resize(&mut ctx, size);
+                        let size = *ctx.size.borrow();
+                        app.resize(size);
                     },
                     Err(wgpu::SurfaceError::OutOfMemory) => *control_flow = ControlFlow::Exit,
                     Err(e) => eprintln!("{:?}", e),
                 }
-                ctx.timer.update();
+                ctx.timer.borrow_mut().update();
             }
             Event::MainEventsCleared => {
                 ctx.window.request_redraw();
@@ -205,12 +205,13 @@ impl WindowContext {
         });
     }
 
-    pub fn resize(&mut self, new_size: &PhysicalSize<u32>) -> bool {
+    pub fn resize(&self, new_size: &PhysicalSize<u32>) -> bool {
         if new_size.width > 0 && new_size.height > 0 {
-            self.size = *new_size;
-            self.config.width = new_size.width;
-            self.config.height = new_size.height;
-            self.surface.configure(&self.device, &self.config);
+            *self.size.borrow_mut() = *new_size;
+            let mut config = self.config.borrow_mut();
+            config.width = new_size.width;
+            config.height = new_size.height;
+            self.surface.configure(&self.device, &config);
             true
         } else {
             false

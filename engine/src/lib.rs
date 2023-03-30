@@ -8,6 +8,6 @@ pub mod controller;
 pub mod objects;
 pub mod collections;
 
-pub fn run_tests(ctx: &mut window::WindowContext) {
-    collections::buffer_vec::tests::buffer_array_push_remove_set(ctx);
+pub fn run_tests(ctx: std::rc::Rc<window::WindowContext>) {
+    collections::buffer_vec::tests::buffer_array_push_remove_set(ctx.clone());
 }

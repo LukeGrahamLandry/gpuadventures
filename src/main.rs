@@ -1,3 +1,4 @@
+use std::rc::Rc;
 use winit::event::{DeviceEvent, WindowEvent};
 
 use engine::controller::CameraController;
@@ -14,6 +15,7 @@ use crate::systems::terrain::TerrainSystem;
 mod systems;
 
 pub(crate) struct State {
+    ctx: Rc<WindowContext>,
     renderer: RenderSystem,
     boids: BoidsSystem,
     balls: BallsSystem,
@@ -24,18 +26,19 @@ pub(crate) struct State {
 }
 
 impl App for State {
-    fn new(ctx: &mut WindowContext) -> Self {
-        let mut renderer = RenderSystem::new(ctx);
+    fn new(ctx: Rc<WindowContext>) -> Self {
+        let mut renderer = RenderSystem::new(ctx.clone());
         let player_controller = SpectatorCameraController::new(15.0, 0.4);
-        let balls = BallsSystem::new(ctx, &mut renderer);
-        let boids = BoidsSystem::new(ctx, &mut renderer, &balls);
-        let cubes = CubesSystem::new(ctx, &mut renderer);
-        let terrain = TerrainSystem::new(ctx, &mut renderer);
-        let lights = LightsSystem::new(ctx, &mut renderer);
+        let balls = BallsSystem::new(ctx.clone(), &mut renderer);
+        let boids = BoidsSystem::new(ctx.clone(), &mut renderer, &balls);
+        let cubes = CubesSystem::new(&mut renderer);
+        let terrain = TerrainSystem::new(&ctx, &mut renderer);
+        let lights = LightsSystem::new(&ctx, &mut renderer);
 
-        engine::run_tests(ctx);
+        engine::run_tests(ctx.clone());
 
         State {
+            ctx,
             renderer,
             player_controller: Box::new(player_controller),
             boids,
@@ -46,36 +49,36 @@ impl App for State {
         }
     }
 
-    fn handle_window_event(&mut self, ctx: &mut WindowContext, event: &WindowEvent) -> bool {
-        self.balls.handle_window_event(ctx, &self.renderer.camera.camera, event);
+    fn handle_window_event(&mut self, event: &WindowEvent) -> bool {
+        self.balls.handle_window_event(&self.renderer.camera.camera, event);
         self.player_controller.handle_window_event(event);
 
         false
     }
 
-    fn handle_device_event(&mut self, _ctx: &mut WindowContext, event: &DeviceEvent) {
+    fn handle_device_event(&mut self, event: &DeviceEvent) {
         self.player_controller.handle_device_event(event);
     }
 
-    fn update(&mut self, ctx: &mut WindowContext) {
-        self.player_controller.update(ctx, &mut self.renderer.camera);
-        self.balls.update(ctx, &mut self.renderer);
-        self.lights.update(ctx, &mut self.renderer);
+    fn update(&mut self) {
+        self.player_controller.update(&self.ctx, &mut self.renderer.camera);
+        self.balls.update(&mut self.renderer);
+        self.lights.update(&mut self.renderer);
         self.cubes.update(&mut self.renderer);
-        self.renderer.update(ctx);
+        self.renderer.update();
     }
 
-    fn render(&mut self, ctx: &mut WindowContext) -> Result<(), wgpu::SurfaceError> {
-        let mut encoder = ctx.command_encoder("render");
+    fn render(&mut self) -> Result<(), wgpu::SurfaceError> {
+        let mut encoder = self.ctx.command_encoder("render");
 
-        let output = ctx.surface.get_current_texture()?;
+        let output = self.ctx.surface.get_current_texture()?;
         let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
 
         {
-            let render_pass = ctx.render_pass(&mut encoder, &view, &self.renderer.depth_texture.view);
+            let render_pass = self.ctx.render_pass(&mut encoder, &view, &self.renderer.depth_texture.view);
 
             let mut frame = FrameRenderContext {
-                ctx,
+                ctx: &self.ctx,
                 renderer: &self.renderer,
                 render_pass
             };
@@ -86,8 +89,8 @@ impl App for State {
             self.boids.render(&mut frame);
         };
 
-        ctx.queue.submit([
-            self.boids.update(ctx),
+        self.ctx.queue.submit([
+            self.boids.update(),
             encoder.finish()
         ].into_iter());
 
@@ -96,8 +99,8 @@ impl App for State {
         Ok(())
     }
 
-    fn resize(&mut self, ctx: &mut WindowContext, new_size: winit::dpi::PhysicalSize<u32>) {
-        self.renderer.resize(ctx, &new_size);
+    fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
+        self.renderer.resize(&new_size);
     }
 }
 

@@ -1,5 +1,6 @@
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::rc::Rc;
 use crate::collections::buffer_vec::BufferVec;
 use crate::render::{FrameRenderContext, Instance, InstanceRaw};
 use crate::resources::ModelId;
@@ -9,36 +10,35 @@ use crate::window::WindowContext;
 pub struct ObjectInstanceId(ModelId, u64);
 
 /// Does instanced rendering to efficiently render the same model many times in one scene with different transforms.
-#[derive(Default)]
 pub struct WorldObjectSystem {
-    objects: HashMap<ModelId, ObjectInstances>
+    objects: HashMap<ModelId, ObjectInstances>,
+    ctx: Rc<WindowContext>
 }
 
 struct ObjectInstances {
     model_id: ModelId,
     indexes: HashMap<ObjectInstanceId, usize>,
-    buffer: BufferVec<Instance, InstanceRaw>,
-    dirty: Cell<bool>
+    buffer: BufferVec<Instance, InstanceRaw>
 }
 
 impl WorldObjectSystem {
-    pub fn new() -> WorldObjectSystem {
+    pub fn new(ctx: Rc<WindowContext>) -> WorldObjectSystem {
         WorldObjectSystem {
-            objects: HashMap::new()
+            objects: HashMap::new(),
+            ctx
         }
     }
 
-    pub fn add_instance(&mut self, ctx: &WindowContext, model_id: ModelId, instance: Instance) -> ObjectInstanceId {
+    pub fn add_instance(&mut self, model_id: ModelId, instance: Instance) -> ObjectInstanceId {
         let id = ObjectInstanceId(model_id, fastrand::u64(0..u64::MAX));
         let objects = self.objects.get_mut(&model_id);
         let objects = match objects {
             None => {
-                let buffer = BufferVec::new(ctx, vec![], wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
+                let buffer = BufferVec::new(self.ctx.clone(), vec![], wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST);
                 self.objects.insert(model_id, ObjectInstances {
                     model_id,
                     indexes: Default::default(),
-                    buffer,
-                    dirty: Default::default(),
+                    buffer
                 });
                 self.objects.get_mut(&model_id).unwrap()
 
@@ -79,9 +79,10 @@ impl WorldObjectSystem {
     }
 
     /// Must be called once per frame before render.
-    pub fn update(&mut self, ctx: &mut WindowContext) {
+    pub fn update(&mut self) {
         for instances in self.objects.values_mut() {
-            let _ = instances.buffer.update(ctx);
+            // render always calls buffer_slice so dont care if it resized.
+            let _ = instances.buffer.update();
             debug_assert_eq!(instances.indexes.len(), instances.buffer.len());
         }
     }
@@ -97,4 +98,3 @@ impl WorldObjectSystem {
         }
     }
 }
-

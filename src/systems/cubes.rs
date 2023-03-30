@@ -10,8 +10,8 @@ pub(crate) struct CubesSystem {
 }
 
 impl CubesSystem {
-    pub(crate) fn new(ctx: &mut WindowContext, renderer: &mut RenderSystem) -> Self {
-        let model = renderer.load_model(ctx, "cube.obj", env!("OUT_DIR"));
+    pub(crate) fn new(renderer: &mut RenderSystem) -> Self {
+        let model = renderer.load_model("cube.obj", env!("OUT_DIR"));
 
         let gap = 5.0;
         let count = 10;
@@ -31,7 +31,7 @@ impl CubesSystem {
                     scale: 1.0
                 };
 
-                instances.push(renderer.objects.add_instance(ctx, model, inst));
+                instances.push(renderer.objects.add_instance(model, inst));
             }
         }
 

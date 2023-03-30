@@ -39,7 +39,7 @@ impl dyn CameraController {
         }
     }
 
-    pub fn update(&mut self, ctx: &mut WindowContext, camera: &mut CameraHandle) {
+    pub fn update(&mut self, ctx: &WindowContext, camera: &mut CameraHandle) {
         self.update_camera(&mut camera.camera);
         ctx.write_buffer(&camera.camera_buffer, &camera.camera.as_raw());
     }
