@@ -3,6 +3,9 @@ name = "engine"
 version = "0.1.0"
 edition = "2021"
 
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [dependencies]
 winit = "0.28.3"
 wgpu = "0.15"
@@ -11,6 +14,8 @@ pollster = "0.3.0"
 nalgebra = "0.32.2"
 noise = "0.8.2"
 fastrand = "1.9.0"
+log = "0.4"
+instant = { version = "0.1", features = [ "web-sys" ] }
 
 [dependencies.image]
 version = "0.24"
@@ -19,6 +24,19 @@ version = "0.24"
 version = "3.2.1"
 features = ["async"]
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1.6"
+console_log = "1.0.0"
+wgpu = { version = "0.15", features = ["webgl"]}
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4.30"
+web-sys = { version = "0.3", features = [
+    "Document",
+    "Window",
+    "Element",
+]}
+
 [build-dependencies]
 fs_extra = "1.2"
 glob = "0.3"
+

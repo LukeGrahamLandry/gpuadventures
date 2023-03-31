@@ -1,9 +1,10 @@
-use std::time::Instant;
+use instant::Instant;
 use nalgebra::Vector3;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseScrollDelta, VirtualKeyCode};
 use crate::controller::camera::SAFE_FRAC_PI_2;
 use crate::controller::*;
+
 
 #[derive(Debug)]
 pub struct SpectatorCameraController {

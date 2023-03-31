@@ -209,11 +209,12 @@ impl<E: AsBufferSend<Raw>, Raw: BufferSendRaw> BufferVec<E, Raw> {
 }
 
 pub(crate) mod tests {
-    use std::time::Instant;
+    use instant::Instant;
 
     use nalgebra::Vector4;
 
     use crate::collections::AsBufferBytes;
+
     use crate::render::{Instance, InstanceRaw};
 
     use super::*;
